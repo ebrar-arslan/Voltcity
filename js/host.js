@@ -363,7 +363,7 @@ export function startHost({ solo = false } = {}) {
     }
     if (S.phase !== 'computing') { o.className = 'overlay'; o.innerHTML = ''; }
   }
-  function joinUrl() { return `${location.origin}${location.pathname}?r=${S.room}&b=${S.broker}`; }
+  function joinUrl() { return `${location.origin}${location.pathname}?r=${S.room}&b=${S.broker}`.replace(/index\.html$/, ''); }
   function qrSvg(text) {
     try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { return ''; }
   }
@@ -485,7 +485,7 @@ export function startHost({ solo = false } = {}) {
     const close = () => { o.className = 'overlay'; };
     $('#mClose').onclick = close;
     $('#mReset').onclick = () => { close(); resetGame(); };
-    $('#mHome').onclick = () => { location.href = location.pathname; };
+    $('#mHome').onclick = () => { location.href = location.pathname; if (location.hash) { location.hash = ''; } };
     $('#mBroker') && ($('#mBroker').onclick = () => { close(); S.broker = (S.broker + 1) % BROKERS.length; startNet(S.broker); renderOverlay(); });
     $('#mTest') && ($('#mTest').onclick = () => { window.open(joinUrl() + '&test=' + Math.random().toString(36).slice(2, 6), '_blank'); close(); });
     $('#mBack') && ($('#mBack').onclick = () => { close(); startRound(S.round); });
