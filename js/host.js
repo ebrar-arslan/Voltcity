@@ -50,9 +50,27 @@ export function startHost({ solo = false } = {}) {
     });
     setTimeout(() => { if (!ok) { const nx = (idx + 1) % BROKERS.length; toast(`Sunucu ${idx + 1} yanıt vermedi, ${nx + 1}. sunucu deneniyor…`); startNet(nx); } }, 7000);
   }
-  let pubTimer = null;
+  let pubTimer = null, localTimer = null, phoneFrame = null;
+  // solo prova: aynı sayfada bir oyuncu telefonu (iframe)
+  const sendLocal = () => phoneFrame?.contentWindow?.postMessage({ ee303: 'st', data: { ...publicState(), room: 'SOLO' } }, '*');
+  window.addEventListener('message', e => {
+    if (!phoneFrame || e.source !== phoneFrame.contentWindow) return;
+    if (e.data?.ee303 === 'up' && e.data.data) handleUp(e.data.data);
+    if (e.data?.ee303 === 'hello') sendLocal();
+  });
+  function togglePhone() {
+    const box = $('#phonebox');
+    if (phoneFrame) { box.className = 'phonebox' + (box.classList.contains('min') ? '' : ' min'); return; }
+    box.className = 'phonebox';
+    box.innerHTML = `<div class="pbar"><b>📱 Senin telefonun</b><button id="pMin">_</button></div><iframe title="Oyuncu telefonu"></iframe>`;
+    phoneFrame = box.querySelector('iframe');
+    phoneFrame.src = location.pathname + '#oyuncu';
+    $('#pMin').onclick = () => box.classList.toggle('min');
+    renderPanel();
+  }
   function publish(now = false) {
     save();
+    if (phoneFrame) { clearTimeout(localTimer); localTimer = setTimeout(sendLocal, now ? 0 : 120); }
     if (solo || !net) return;
     clearTimeout(pubTimer);
     pubTimer = setTimeout(() => net.pub(S.room + '/st', publicState(), true), now ? 0 : 250);
@@ -267,6 +285,7 @@ export function startHost({ solo = false } = {}) {
         ${primaryButton()}
         <div class="row2">
           <button id="btnBots">🤖 5 bot ekle</button>
+          ${solo ? `<button id="btnPhone">📱 ${phoneFrame ? 'Telefonu gizle/göster' : 'Ben de oynayayım'}</button>` : ''}
           ${!solo ? '<button id="btnQR">QR göster</button>' : ''}
           <button id="btnMenu">⋯</button>
         </div>
@@ -279,6 +298,7 @@ export function startHost({ solo = false } = {}) {
     $('#btnFinal') && ($('#btnFinal').onclick = showFinal);
     $('#btnReset') && ($('#btnReset').onclick = resetGame);
     $('#btnBots').onclick = () => addBots(5);
+    $('#btnPhone') && ($('#btnPhone').onclick = togglePhone);
     $('#btnQR') && ($('#btnQR').onclick = () => { qrOpen = !qrOpen; renderOverlay(); });
     $('#btnMenu').onclick = () => menu();
   }
@@ -387,7 +407,7 @@ export function startHost({ solo = false } = {}) {
           <div>
             <h1>Voltaşehir'in elektriğini siz yöneteceksiniz</h1>
             <p>Telefonunla QR kodu okut ya da adresi aç. Rolün (üretici ya da fabrika) rastgele verilecek. Yerini, teknolojini ve fiyatını sen seçeceksin; sonra gerçek bir AC güç akışı herkesin kaderini belirleyecek.</p>
-            ${solo ? '<p class="muted">Solo prova modundasın: "5 bot ekle" ile oyuncu ekleyip turları dene.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
+            ${solo ? '<p class="muted">Solo prova: önce "📱 Ben de oynayayım" ile kendi telefonunu aç ve adını yaz, sonra "🤖 5 bot ekle" ile sınıfı doldur ve turu başlat.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
             <div class="chips">${ps.map(p => `<span class="chip ${p.role}">${esc(p.name)}</span>`).join('') || '<span class="muted">Henüz kimse yok…</span>'}</div>
           </div>
           ${solo ? '' : `<div class="qr">${qrSvg(url)}</div>`}
@@ -572,4 +592,5 @@ const HOST_HTML = `
 <div id="overlay" class="overlay"></div>
 <div id="modal" class="overlay"></div>
 <div id="toasts"></div>
-<div id="confetti"></div>`;
+<div id="confetti"></div>
+<div id="phonebox" class="phonebox hide"></div>`;

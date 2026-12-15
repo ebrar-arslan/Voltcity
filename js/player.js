@@ -7,7 +7,7 @@ import {
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
 } from './common.js';
 
-export function startPlayer(room, brokerParam, testTag) {
+export function startPlayer(room, brokerParam, testTag, { local = false } = {}) {
   document.body.className = 'phone';
   const KEY = 'ee303grid-p-' + room + (testTag ? '-' + testTag : '');
   let me = null;
@@ -20,6 +20,14 @@ export function startPlayer(room, brokerParam, testTag) {
   document.body.innerHTML = `<div id="ph"><header><b>Voltaşehir</b><span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
 
   async function boot() {
+    if (local) {
+      // solo prova: sunucu ekranıyla aynı sayfada, mesajlar doğrudan ana pencereye gider
+      net = { connected: () => true, pub: (topic, data) => { window.parent.postMessage({ ee303: 'up', data }, '*'); return true; }, end() {} };
+      window.addEventListener('message', e => { if (e.source === window.parent && e.data?.ee303 === 'st' && e.data.data?.room === room) { st = e.data.data; onState(); } });
+      conn = 'ok'; renderConn(); render(); sendJoin();
+      window.parent.postMessage({ ee303: 'hello' }, '*');
+      return;
+    }
     if (broker == null || isNaN(broker)) {
       $('#screen').innerHTML = `<div class="card center"><h2>Oda aranıyor…</h2><p class="muted">Kod: ${esc(room)}</p></div>`;
       broker = await probeRoom(room);

@@ -185,3 +185,8 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 @media(max-width:1300px){#views{left:274px;right:344px}}
 .cash{font-weight:700;font-family:Archivo;font-variant-numeric:tabular-nums;white-space:nowrap;color:#86efac}.cash.low{color:#fde68a}.cash.neg{color:#fca5a5}
 .wallet{margin-top:6px;font-size:15px}.wallet b{color:#86efac}.card2{background:#0f1a30;border-radius:12px;padding:10px;margin-bottom:10px}.card2 small{display:block;margin-top:4px}
+.phonebox{position:fixed;right:394px;bottom:12px;width:380px;height:min(760px,calc(100vh - 90px));z-index:45;background:#0b1220;border:3px solid #334155;border-radius:28px;overflow:hidden;box-shadow:0 20px 60px #000a;display:flex;flex-direction:column}
+.phonebox.hide{display:none}.phonebox.min{height:46px}
+.phonebox .pbar{display:flex;justify-content:space-between;align-items:center;padding:6px 10px 6px 16px;background:#111a2e}.phonebox .pbar button{min-height:32px;padding:2px 12px}
+.phonebox iframe{flex:1;border:0;width:100%}
+@media(max-width:1300px){.phonebox{right:344px;width:340px}}
