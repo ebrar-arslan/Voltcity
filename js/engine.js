@@ -2,7 +2,7 @@
 // Newton-Raphson AC güç akışı ve orantılı paylaşım (Bialek) ile akış izleme.
 import {
   BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, BASE_MVA, PRICE_CAP, VOLL,
-  HOURS, CRF_DAY, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, techMC, techCF,
+  HOURS, CRF_DAY, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
 } from './data.js';
 
 const N = BUSES.length;
@@ -417,6 +417,7 @@ export function runRound(players, opts = {}) {
     const n = BUS_IDX[p.cfg.bus], s = SECTORS[p.cfg.sector], price = lmp[n] ?? 0;
     const mw = served[p.id];
     const bill = mw * price * HOURS, value = mw * s.value * HOURS;
+    const penalty = Math.max(0, p.cfg.mw - mw) * UNSERVED_PENALTY * HOURS;
     const from = [];
     const loadShare = Pload[n] > 1e-6 ? mw / Pload[n] : 0;
     prods.forEach(q => {
@@ -429,7 +430,7 @@ export function runRound(players, opts = {}) {
     from.sort((a, b) => b.mw - a.mw);
     results[p.id] = {
       role: 'fabrika', served: mw, req: p.cfg.mw, ratio: mw / p.cfg.mw, lmp: price, bill, value,
-      profit: value - bill, budget: FACTORY_BUDGET * 1e6, from,
+      profit: value - bill - penalty, penalty, budget: FACTORY_BUDGET * 1e6, from,
     };
   });
 
@@ -438,16 +439,17 @@ export function runRound(players, opts = {}) {
   const pProf = prods.map(p => results[p.id].profit), fProf = facts.map(p => results[p.id].profit);
   prods.forEach(p => {
     const r = results[p.id];
-    r.fail = [];
-    if (r.P < 0.5) r.fail.push('Hiç elektrik satamadı');
-    if (r.profit < 0) r.fail.push('Zarar etti');
+    r.fail = []; r.warn = [];
+    if (r.P < 0.5) r.warn.push('Hiç elektrik satamadı');
+    if (r.profit < 0) r.warn.push('Zarar etti');
     r.score = Math.round(100 * (0.45 * norm(pProf, r.profit) + 0.30 * r.util + 0.25 * (1 - TECHS[p.cfg.tech].co2 / 1.1)));
   });
   facts.forEach(p => {
     const r = results[p.id];
-    r.fail = [];
-    if (r.ratio < MIN_SERVED) r.fail.push(`Yeterli enerji alamadı (%${Math.round(r.ratio * 100)})`);
-    if (r.bill > r.budget) r.fail.push('Enerji bütçesini aştı (aşırı tüketim)');
+    r.fail = []; r.warn = [];
+    if (r.ratio < MIN_SERVED) r.warn.push(`Yeterli enerji alamadı (%${Math.round(r.ratio * 100)})`);
+    if (r.bill > r.budget) r.warn.push('Enerji bütçesini aştı (aşırı tüketim)');
+    if (r.profit < 0) r.warn.push('Zarar etti');
     r.score = Math.round(100 * (0.45 * norm(fProf, r.profit) + 0.35 * Math.min(1, r.ratio) + 0.20 * Math.max(0, 1 - r.bill / r.budget)));
   });
 

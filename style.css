@@ -183,3 +183,5 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 #views button{pointer-events:auto;min-height:34px;padding:5px 11px;font-size:13px;background:#0f1829e6;border-color:#334155}
 #views small{pointer-events:none;color:#0b1220;background:#ffffffcc;padding:3px 8px;border-radius:8px;font-size:12px}
 @media(max-width:1300px){#views{left:274px;right:344px}}
+.cash{font-weight:700;font-family:Archivo;font-variant-numeric:tabular-nums;white-space:nowrap;color:#86efac}.cash.low{color:#fde68a}.cash.neg{color:#fca5a5}
+.wallet{margin-top:6px;font-size:15px}.wallet b{color:#86efac}.card2{background:#0f1a30;border-radius:12px;padding:10px;margin-bottom:10px}.card2 small{display:block;margin-top:4px}

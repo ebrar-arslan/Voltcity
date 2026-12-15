@@ -3,7 +3,7 @@ import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -17,7 +17,7 @@ export function startHost({ solo = false } = {}) {
   document.body.innerHTML = HOST_HTML;
   let S = null;
   try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-  if (!S || S.v !== 3 || (S.solo !== solo)) S = freshState(solo);
+  if (!S || S.v !== 4 || (S.solo !== solo)) S = freshState(solo);
   let net = null, netStatus = solo ? 'solo' : 'connecting';
   let tab = 'players', selected = null, res = S.lastRes || null;
 
@@ -26,10 +26,12 @@ export function startHost({ solo = false } = {}) {
 
   function freshState(solo) {
     const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVYZ'[Math.floor(Math.random() * 21)]).join('');
-    return { v: 3, solo, room: code, broker: 0, phase: 'lobby', round: 0, players: {}, order: [], hist: {}, lastRes: null, podium: null, created: Date.now() };
+    return { v: 4, solo, room: code, broker: 0, phase: 'lobby', round: 0, players: {}, order: [], hist: {}, lastRes: null, podium: null, created: Date.now() };
   }
   const save = () => { S.lastRes = res; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
   const list = () => S.order.map(id => S.players[id]).filter(Boolean);
+  const cashOf = p => (p.cash ?? START_CASH);
+  const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
   const active = () => list().filter(p => !p.out);
 
   /* ------------------------------------------------ ağ */
@@ -60,7 +62,7 @@ export function startHost({ solo = false } = {}) {
   function publicState() {
     const out = {
       room: S.room, phase: S.phase, round: S.round, t: Date.now(),
-      players: list().map(p => ({ id: p.id, name: p.name, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto })),
+      players: list().map(p => ({ id: p.id, name: p.name, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
       podium: S.podium, scale: previewScale(active()),
     };
     if (res && S.phase !== 'setup') {
@@ -87,7 +89,7 @@ export function startHost({ solo = false } = {}) {
       let p = S.players[pid];
       if (!p) {
         if (S.round >= 2) return; // eleme sonrası katılım yok
-        p = S.players[pid] = { id: pid, name: uniqueName(name, pid), role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now() };
+        p = S.players[pid] = { id: pid, name: uniqueName(name, pid), role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now(), cash: START_CASH, ledger: [] };
         S.order.push(pid);
         toast(`${p.name} katıldı (${roleLabel(p.role)})`);
         renderAll();
@@ -141,7 +143,7 @@ export function startHost({ solo = false } = {}) {
       const id = 'bot' + Math.random().toString(36).slice(2, 8);
       const used = new Set(list().map(p => p.name));
       let nm = BOT_NAMES.find(x => !used.has('🤖 ' + x)) || ('Bot' + i);
-      const p = { id, name: '🤖 ' + nm, role: assignRole(), cfg: null, ok: false, out: false, bot: true };
+      const p = { id, name: '🤖 ' + nm, role: assignRole(), cfg: null, ok: false, out: false, bot: true, cash: START_CASH, ledger: [] };
       S.players[id] = p; S.order.push(id);
       if (S.phase === 'setup') { p.cfg = botConfig(p.role); p.ok = true; }
     }
@@ -167,7 +169,7 @@ export function startHost({ solo = false } = {}) {
       return c;
     }
     const fresh = botConfig(p.role);
-    if (prevR && prevR.fail?.length) return Math.random() < 0.5 ? fresh : { ...c, ...(p.role === 'uretici' ? { offer: Math.max(techMC(c.tech), c.offer - 300) } : { bid: Math.min(6000, c.bid + 800), mw: Math.max(10, c.mw - 10) }) };
+    if (prevR && (prevR.fail?.length || prevR.warn?.length)) return Math.random() < 0.5 ? fresh : { ...c, ...(p.role === 'uretici' ? { offer: Math.max(techMC(c.tech), c.offer - 300) } : { bid: Math.min(6000, c.bid + 800), mw: Math.max(10, c.mw - 10) }) };
     return Math.random() < 0.3 ? fresh : c;
   }
   async function compute() {
@@ -182,13 +184,24 @@ export function startHost({ solo = false } = {}) {
     const dt = performance.now() - t0;
     if (res.error) { toast(res.error); S.phase = 'setup'; renderAll(); return; }
     await computingLog(res, dt);
-    S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail }]));
+    // kasa: 2. turdan itibaren gerçek para. Arsa bedeli 2. turda bir kez ödenir (1. turda "olsaydı" gösterilir).
     let outs = [];
-    if (S.round === 2) {
-      ps.forEach(p => { const r = res.results[p.id]; if (r.fail.length) { p.out = true; p.why = r.fail.join(', '); p.outRound = 2; outs.push(p.id); } });
-    }
+    ps.forEach(p => {
+      const r = res.results[p.id];
+      const land = S.round <= 2 ? landCost(p.cfg.bus, p.cfg.mw) : 0;
+      const delta = r.profit * PERIOD_DAYS / 1e6;
+      r.cashBefore = cashOf(p); r.land = land; r.delta = delta; r.cashAfter = r.cashBefore - land + delta;
+      r.practice = S.round === 1;
+      r.fail = r.cashAfter < 0 ? [`İflas: kasa ${mm(r.cashAfter)}`] : [];
+      if (S.round >= 2) {
+        p.cash = r.cashAfter;
+        (p.ledger ||= []).push({ round: S.round, land, delta, cash: p.cash });
+        if (p.cash < 0) { p.out = true; p.why = `İflas etti (kasa ${mm(p.cash)})`; p.outRound = S.round; outs.push(p.id); }
+      }
+    });
+    S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail, warn: r.warn }]));
     if (S.round === 3) {
-      S.podium = Object.entries(res.results).sort((a, b) => b[1].score - a[1].score).slice(0, 3).map(([id]) => id);
+      S.podium = ps.filter(p => !p.out).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
     }
     S.phase = 'results';
     map.setPlayers(list().map(p => ({ ...p, out: p.out && !outs.includes(p.id) })));
@@ -276,7 +289,7 @@ export function startHost({ solo = false } = {}) {
       const item = p => {
         const st = p.out ? '<span class="tag bad">elendi</span>' : S.phase === 'setup' ? (p.ok ? '<span class="tag ok">✓ onaylı</span>' : p.cfg ? '<span class="tag warn">düzenliyor</span>' : '<span class="tag">bekliyor</span>') : '';
         const r = res?.results[p.id];
-        return `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}"><div><b>${esc(p.name)}</b><small>${esc(typeLabel(p))}${p.cfg ? ' · ' + esc(busName(p.cfg.bus)) + ' · ' + p.cfg.mw + ' MW' : ''}</small></div>${r && !p.out ? `<span class="score">${r.score}</span>` : ''}${st}</li>`;
+        return `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}"><div><b>${esc(p.name)}</b><small>${esc(typeLabel(p))}${p.cfg ? ' · ' + esc(busName(p.cfg.bus)) + ' · ' + p.cfg.mw + ' MW' : ''}</small></div><span class="cash ${cashOf(p) < 30 ? 'low' : ''}">${mm(cashOf(p))}</span>${st}</li>`;
       };
       return `<h3>⚡ Üreticiler (${g('uretici').length})</h3><ul class="plist">${g('uretici').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>
               <h3>🏭 Fabrikalar (${g('fabrika').length})</h3><ul class="plist">${g('fabrika').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>`;
@@ -316,9 +329,10 @@ export function startHost({ solo = false } = {}) {
         <div class="flows">${flows.slice(0, 18).map(f => `<div class="flow"><span>${nm(f.from)}</span><i style="width:${Math.max(3, 100 * f.mw / mx)}%"></i><span>→ ${nm(f.to)}</span><b>${f1(f.mw)} MW</b></div>`).join('') || '<p class="muted">Akış yok</p>'}</div>`;
     }
     if (tab === 'rank') {
-      const rk = Object.entries(res.results).sort((a, b) => b[1].score - a[1].score);
-      return `<p class="muted small">Denge puanı: kâr + kapasite kullanımı/karşılanma + karbon/bütçe dengesi (0–100).</p>
-        <ol class="rank">${rk.map(([id, r], i) => { const p = S.players[id]; return `<li data-pick="player:${esc(id)}" class="${i < 3 ? 'top' : ''} ${p?.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(p?.name)}<small>${esc(typeLabel(p))} · kâr ${mtl(r.profit)}</small></div><span class="score">${r.score}</span>${r.fail.length ? `<span class="tag ${S.round === 2 ? 'bad' : 'warn'}" title="${esc(r.fail.join(', '))}">${S.round === 1 ? 'riskte' : '✗'}</span>` : ''}</li>`; }).join('')}</ol>`;
+      const rk = list().filter(p => res.results[p.id] || p.out).map(p => ({ p, r: res.results[p.id], cash: res.results[p.id]?.cashAfter ?? cashOf(p) }))
+        .sort((a, b) => (a.p.out - b.p.out) || b.cash - a.cash);
+      return `<p class="muted small">Herkes ${START_CASH} M TL ile başladı. Arsa bedeli 2. turda ödenir, her tur ${PERIOD_DAYS} günlük kâr/zarar kasaya eklenir. Kasası eksiye düşen iflas eder. ${S.round === 1 ? '<b>1. tur antrenman: kasalar değişmedi, aşağıdakiler "olsaydı" hesabıdır.</b>' : ''}</p>
+        <ol class="rank">${rk.map(({ p, r, cash }, i) => `<li data-pick="player:${esc(p.id)}" class="${i < 3 && !p.out ? 'top' : ''} ${p.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(p.name)}<small>${esc(typeLabel(p))}${r ? ` · bu tur ${r.delta >= 0 ? '+' : ''}${mm(r.delta)}${r.land ? `, arsa −${mm(r.land)}` : ''}` : ''}</small></div><span class="cash ${cash < 0 ? 'neg' : ''}">${mm(cash)}</span></li>`).join('')}</ol>`;
     }
     return '';
   }
@@ -337,11 +351,11 @@ export function startHost({ solo = false } = {}) {
     const totDem = facts.reduce((a, x) => a + x.p.cfg.mw, 0), totSrv = showRes ? facts.reduce((a, x) => a + (x.r?.served || 0), 0) : null;
     const cityLoad = BUSES.reduce((a, b) => a + b.load[0] * 0.3, 0);
     const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
-        <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} B${p.cfg.bus}</small></div>
+        <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} B${p.cfg.bus} · <span class="cash">${Math.round(cashOf(p))} M</span></small></div>
         <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
         <div class="pr"><b>${tl(p.cfg.offer)}</b>${r ? `<small class="${r.profit < 0 ? 'bad' : 'ok'}">${(r.profit / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M</small>` : '<small>teklif</small>'}</div></li>`;
     const factRow = ({ p, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
-        <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} B${p.cfg.bus}</small></div>
+        <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} B${p.cfg.bus} · <span class="cash">${Math.round(cashOf(p))} M</span></small></div>
         <div class="mw"><i class="cap dem" style="width:${100 * p.cfg.mw / mx}%"></i>${r ? `<i class="use dem" style="width:${100 * r.served / mx}%"></i>` : ''}<span>${r ? `${f1(r.served)}/${p.cfg.mw}` : p.cfg.mw} MW</span></div>
         <div class="pr"><b>${r ? tl(r.lmp) : tl(p.cfg.bid)}</b><small class="${r && r.bill > r.budget ? 'bad' : ''}">${r ? `fatura ${(r.bill / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M` : SECTORS[p.cfg.sector].firm >= 1 ? 'kesilemez' : 'esnek teklif'}</small></div></li>`;
     const waiting = list().filter(p => !p.cfg && !p.out).length;
@@ -387,9 +401,9 @@ export function startHost({ solo = false } = {}) {
       const r = id => res?.results[id];
       o.className = 'overlay show';
       o.innerHTML = `<div class="card final">
-        <h1>🏆 Baş Mühendis</h1>
+        <h1>🏆 Baş Mühendis</h1><p class="muted">En çok parası kalan kazanır</p>
         <div class="podium">
-          ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${r(pod[i])?.score ?? ''} puan</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
+          ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${mm(cashOf(pl[i]))}</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
         </div>
         <p>Sınıfın kurduğu denge, merkezi bir planlayıcının bulacağı optimuma göre günde <b>${mtl(res?.welfareLoss)}</b> refah kaybetti${res?.optCost > 0 ? ` (%${f1(100 * res.welfareLoss / res.optCost)})` : ''}. Bu fark, herkesin kendi çıkarını gözetmesinin bedeli: <b>anarşinin bedeli</b>.</p>
         <button id="finClose">Haritaya dön</button>
@@ -426,7 +440,7 @@ export function startHost({ solo = false } = {}) {
   function showEliminations(ids) {
     const o = $('#overlay');
     o.className = 'overlay show';
-    o.innerHTML = `<div class="card elim"><h2>💥 Elenenler</h2><ul>${ids.map(id => { const p = S.players[id]; return `<li><b>${esc(p.name)}</b> <small>${esc(typeLabel(p))}</small><span>${esc(p.why)}</span></li>`; }).join('')}</ul><button id="elClose">Tamam</button></div>`;
+    o.innerHTML = `<div class="card elim"><h2>💥 İflas edenler</h2><ul>${ids.map(id => { const p = S.players[id]; return `<li><b>${esc(p.name)}</b> <small>${esc(typeLabel(p))}</small><span>${esc(p.why)}</span></li>`; }).join('')}</ul><button id="elClose">Tamam</button></div>`;
     $('#elClose').onclick = () => { o.className = 'overlay'; };
   }
 
@@ -473,10 +487,12 @@ export function startHost({ solo = false } = {}) {
         r && ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
         r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
         r && ['Gelir − değişken − sabit', `${mtl(r.revenue)} − ${mtl(r.varCost)} − ${mtl(r.fixed)}`],
-        r && ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+        r && ['Günlük kâr (×30 gün)', `<b>${mtl(r.profit)}</b> → ${mm(r.delta)}`, r.profit < 0 ? 'bad' : 'ok'],
         r && ['CO₂', `${tl(r.co2)} ton/gün`],
         r && ['Elektriği nereye gitti', r.to.slice(0, 4).map(t => `${esc(nm(t.id))} ${f1(t.mw)} MW`).join('<br>') || '—'],
-        r && ['Denge puanı', `<b>${r.score}</b>`],
+        r && r.penalty > 0 && ['Karşılanamayan talep cezası', mtl(r.penalty), 'bad'],
+        r && [r.practice ? 'Kasa (antrenman, olsaydı)' : 'Kasa', `${mm(r.cashBefore)}${r.land ? ` − arsa ${mm(r.land)}` : ''} ${r.delta >= 0 ? '+' : '−'} ${mm(Math.abs(r.delta))} = <b>${mm(r.cashAfter)}</b>`, r.cashAfter < 0 ? 'bad' : ''],
+        !r && ['Kasa', `<b>${mm(cashOf(p))}</b>`],
         p.out && ['Elenme nedeni', esc(p.why), 'bad'],
       ]);
       else html += rows([
@@ -485,9 +501,11 @@ export function startHost({ solo = false } = {}) {
         r && ['Karşılanan', `<b>${f1(r.served)} MW</b> (${pct(r.ratio)})`],
         r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
         r && ['Fatura / bütçe', `${mtl(r.bill)} / ${mtl(r.budget)}`, r.bill > r.budget ? 'bad' : ''],
-        r && ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+        r && ['Günlük kâr (×30 gün)', `<b>${mtl(r.profit)}</b> → ${mm(r.delta)}`, r.profit < 0 ? 'bad' : 'ok'],
         r && ['Elektrik kimden geldi', r.from.slice(0, 4).map(t => `${esc(nm(t.id))} ${f1(t.mw)} MW`).join('<br>') || '—'],
-        r && ['Denge puanı', `<b>${r.score}</b>`],
+        r && r.penalty > 0 && ['Karşılanamayan talep cezası', mtl(r.penalty), 'bad'],
+        r && [r.practice ? 'Kasa (antrenman, olsaydı)' : 'Kasa', `${mm(r.cashBefore)}${r.land ? ` − arsa ${mm(r.land)}` : ''} ${r.delta >= 0 ? '+' : '−'} ${mm(Math.abs(r.delta))} = <b>${mm(r.cashAfter)}</b>`, r.cashAfter < 0 ? 'bad' : ''],
+        !r && ['Kasa', `<b>${mm(cashOf(p))}</b>`],
         p.out && ['Elenme nedeni', esc(p.why), 'bad'],
       ]);
     }

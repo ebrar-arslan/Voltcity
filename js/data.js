@@ -3,20 +3,25 @@ export const BASE_MVA = 100;
 export const PRICE_CAP = 3400;      // TL/MWh, azami uzlaştırma fiyatı (ithalat fiyatı)
 export const VOLL = 8000;           // TL/MWh, zorunlu yük kesintisi maliyeti
 export const CARBON_TAX = 1000;     // TL/tCO2
-export const CRF_DAY = 0.06 / 365;  // yatırımın günlük sabit maliyete çevrilmesi
+export const CRF_DAY = 0.05 / 365;  // yatırımın günlük sabit maliyete çevrilmesi
 export const HOURS = 24;            // bir tur = temsili bir gün
 export const PRODUCER_BUDGET = 3000;   // milyon TL yatırım bütçesi
 export const FACTORY_BUDGET = 3.5;     // milyon TL / gün enerji bütçesi
-export const MIN_SERVED = 0.6;         // fabrikanın hayatta kalması için asgari karşılanma oranı
+export const MIN_SERVED = 0.6;         // fabrika için uyarı eşiği (karşılanma oranı)
+export const START_CASH = 100;         // milyon TL: herkesin başlangıç kasası
+export const PERIOD_DAYS = 30;         // her tur 30 günlük bir işletme dönemini temsil eder
+export const UNSERVED_PENALTY = 2000;  // TL/MWh: fabrikanın karşılanamayan talebi için üretim kaybı cezası
 
 export const REGIONS = {
-  kiyi:   { name: 'Kıyı',           color: '#e0c27a', land: 1.25, wind: 0.42, solar: 0.20, desc: 'Deniz kenarı: güçlü rüzgâr, pahalı arsa. Ulusal şebeke bağlantısı burada.' },
-  acik:   { name: 'Açık Deniz',     color: '#1e88c8', land: 1.60, wind: 0.55, solar: 0.00, desc: 'Denizin ortası: en güçlü rüzgâr ama sadece rüzgâr santrali kurulur, deniz altı kablosu sınırlı.', onlyTech: ['ruzgar'], noFactory: true },
-  sanayi: { name: 'Sanayi Bölgesi', color: '#a0522d', land: 1.15, wind: 0.20, solar: 0.18, desc: 'Yüksek talep, hatlar zaten dolu. Darboğaz riski yüksek.' },
-  ova:    { name: 'Güney Ovası',    color: '#e6b422', land: 0.85, wind: 0.25, solar: 0.30, desc: 'Bol güneş, ucuz arsa ama tek ve ince bir hatla bağlı.' },
-  sehir:  { name: 'Şehir Merkezi',  color: '#9b8fd1', land: 1.35, wind: 0.15, solar: 0.17, desc: 'Arsa çok pahalı, tüketim merkezine yakın, kayıplar az.' },
-  dag:    { name: 'Dağ Tepesi',     color: '#4f9a52', land: 0.75, wind: 0.38, solar: 0.24, desc: 'Zirvede: ucuz arsa, hidro imkânı, ama uzak: hatlar uzun ve kayıplı.' },
+  kiyi:   { name: 'Kıyı',           color: '#e0c27a', plot: 12, land: 1.25, wind: 0.42, solar: 0.20, desc: 'Deniz kenarı: güçlü rüzgâr, pahalı arsa. Ulusal şebeke bağlantısı burada.' },
+  acik:   { name: 'Açık Deniz',     color: '#1e88c8', plot: 15, land: 1.60, wind: 0.55, solar: 0.00, desc: 'Denizin ortası: en güçlü rüzgâr ama sadece rüzgâr santrali kurulur, deniz altı kablosu sınırlı.', onlyTech: ['ruzgar'], noFactory: true },
+  sanayi: { name: 'Sanayi Bölgesi', color: '#a0522d', plot: 9, land: 1.15, wind: 0.20, solar: 0.18, desc: 'Yüksek talep, hatlar zaten dolu. Darboğaz riski yüksek.' },
+  ova:    { name: 'Güney Ovası',    color: '#e6b422', plot: 4, land: 0.85, wind: 0.25, solar: 0.30, desc: 'Bol güneş, ucuz arsa ama tek ve ince bir hatla bağlı.' },
+  sehir:  { name: 'Şehir Merkezi',  color: '#9b8fd1', plot: 18, land: 1.35, wind: 0.15, solar: 0.17, desc: 'Arsa çok pahalı, tüketim merkezine yakın, kayıplar az.' },
+  dag:    { name: 'Dağ Tepesi',     color: '#4f9a52', plot: 3, land: 0.75, wind: 0.38, solar: 0.24, desc: 'Zirvede: ucuz arsa, hidro imkânı, ama uzak: hatlar uzun ve kayıplı.' },
 };
+// arsa bedeli (milyon TL): bölgenin taban fiyatı x tesis büyüklüğü
+export function landCost(busId, mw) { return Math.round(REGIONS[BUSES[BUS_IDX[busId]].region].plot * (0.5 + mw / 60) * 10) / 10; }
 export function allowedAt(role, kind, busId) {
   const R = REGIONS[BUSES[BUS_IDX[busId]].region];
   if (role === 'fabrika') return !R.noFactory;
@@ -103,12 +108,12 @@ export function techCF(t, region) {
 
 // Fabrika sektörleri. firm: kesilemez pay, value: üretimin MWh başına katma değeri (TL)
 export const SECTORS = {
-  otomotiv: { name: 'Otomotiv',          icon: '🚗', firm: 0.60, pf: 0.90, value: 7500, color: '#d64545', note: 'Montaj hattı vardiyalı, kısmen esnek.' },
-  kimya:    { name: 'Kimya',             icon: '⚗️', firm: 1.00, pf: 0.85, value: 6500, color: '#7c3aed', note: 'Reaktörler durmaz: yükün tamamı kesilemez.' },
-  rayli:    { name: 'Raylı Sistemler',   icon: '🚆', firm: 0.70, pf: 0.88, value: 6000, color: '#0f766e', note: 'Test hatları ve kaynak atölyeleri.' },
-  tekstil:  { name: 'Tekstil',           icon: '🧵', firm: 0.30, pf: 0.92, value: 5000, color: '#db2777', note: 'Çok esnek: pahalı saatlerde üretimi kaydırabilir.' },
-  gida:     { name: 'Gıda (soğuk zincir)',icon: '🧊', firm: 0.90, pf: 0.90, value: 7000, color: '#2563eb', note: 'Soğutma kesilemez, bozulma riski.' },
-  celik:    { name: 'Çelik (ark ocağı)', icon: '🏗️', firm: 0.50, pf: 0.80, value: 5500, color: '#6b7280', note: 'Çok yüksek güç, reaktif güç ihtiyacı fazla.' },
+  otomotiv: { name: 'Otomotiv',          icon: '🚗', firm: 0.60, pf: 0.90, value: 6700, color: '#d64545', note: 'Montaj hattı vardiyalı, kısmen esnek.' },
+  kimya:    { name: 'Kimya',             icon: '⚗️', firm: 1.00, pf: 0.85, value: 5700, color: '#7c3aed', note: 'Reaktörler durmaz: yükün tamamı kesilemez.' },
+  rayli:    { name: 'Raylı Sistemler',   icon: '🚆', firm: 0.70, pf: 0.88, value: 5200, color: '#0f766e', note: 'Test hatları ve kaynak atölyeleri.' },
+  tekstil:  { name: 'Tekstil',           icon: '🧵', firm: 0.30, pf: 0.92, value: 4200, color: '#db2777', note: 'Çok esnek: pahalı saatlerde üretimi kaydırabilir.' },
+  gida:     { name: 'Gıda (soğuk zincir)',icon: '🧊', firm: 0.90, pf: 0.90, value: 6200, color: '#2563eb', note: 'Soğutma kesilemez, bozulma riski.' },
+  celik:    { name: 'Çelik (ark ocağı)', icon: '🏗️', firm: 0.50, pf: 0.80, value: 4700, color: '#6b7280', note: 'Çok yüksek güç, reaktif güç ihtiyacı fazla.' },
 };
 
 export const LIMITS = {
@@ -118,7 +123,7 @@ export const LIMITS = {
 };
 
 export const ROUND_INFO = {
-  1: { title: '1. Tur — Antrenman', desc: 'Eleme yok. Sonuçları gör, sonra her şeyi değiştirebilirsin.' },
-  2: { title: '2. Tur — Eleme Turu', desc: 'Yeterli enerji alamayan / bütçeyi aşan fabrikalar ve hiç satamayan / zarar eden üreticiler elenir.' },
-  3: { title: '3. Tur — Final', desc: 'Tesisler kuruldu: yer ve teknoloji sabit. Sadece kapasite ve fiyatla dengeyi kurun.' },
+  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Sonuçları gör, sonra her şeyi değiştirebilirsin.' },
+  2: { title: '2. Tur — Gerçek Para', desc: 'Arsa bedeli kasandan düşülür, 30 günlük kâr/zarar kasana eklenir. Kasası eksiye düşen iflas eder.' },
+  3: { title: '3. Tur — Final', desc: 'Tesisler kuruldu: yer ve teknoloji sabit. Kapasite ve fiyatla dengeyi kurun. En çok parası kalan Baş Mühendis olur.' },
 };

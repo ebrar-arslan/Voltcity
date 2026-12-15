@@ -1,7 +1,7 @@
 // Telefon (oyuncu) ekranı
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, allowedAt } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -45,6 +45,7 @@ export function startPlayer(room, brokerParam, testTag) {
     if (ok) f(); else cfgTimer = setTimeout(f, 350);
   }
   const myP = () => st?.players?.find(p => p.id === me.pid);
+  const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
 
   function onState() {
     const p = myP();
@@ -85,11 +86,11 @@ export function startPlayer(room, brokerParam, testTag) {
     $('#screen').innerHTML = `<div class="card role ${p.role}">
       <div class="big">${prod ? '⚡' : '🏭'}</div>
       <h2>Merhaba ${esc(p.name)}, sen bir <b>${prod ? 'ÜRETİCİ' : 'FABRİKA'}</b>sın</h2>
-      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, kapasiteni ve elektriği kaça satacağını sen seçeceksin. Hiç satamazsan ya da zarar edersen 2. turda elenirsin.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Yeterli enerji alamazsan ya da enerji bütçeni aşarsan 2. turda elenirsin.'}</p>
+      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, kapasiteni ve elektriği kaça satacağını sen seçeceksin. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.'}</p>
       <p class="muted">Oyun başlamayı bekliyor… Projeksiyona bak.</p></div>`;
   }
   function renderOut(p) {
-    $('#screen').innerHTML = `<div class="card center out"><div class="big">💥</div><h2>Tesisin çöktü</h2><p>${esc(p.why || '')}</p><p class="muted">Oyunu projeksiyondan izlemeye devam edebilirsin. Neden elendiğini düşün: darboğaz neredeydi?</p></div>`;
+    $('#screen').innerHTML = `<div class="card center out"><div class="big">💥</div><h2>İflas ettin</h2><p>${esc(p.why || '')}</p><p class="muted">Oyunu projeksiyondan izlemeye devam edebilirsin. Neden elendiğini düşün: darboğaz neredeydi?</p></div>`;
   }
 
   /* ------------------------------------------------ ayar ekranı */
@@ -110,7 +111,7 @@ export function startPlayer(room, brokerParam, testTag) {
           <dl><dt>Kesilemez yük</dt><dd>%${Math.round(T.firm * 100)}</dd><dt>Katma değer</dt><dd>${tl(T.value)} TL/MWh</dd><dt>Güç faktörü</dt><dd>${T.pf}</dd></dl>
           <small>${esc(T.note)}</small></button>`).join('');
     $('#screen').innerHTML = `
-      <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small></div>
+      <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small><div class="wallet">💰 Kasan: <b>${mm(p.cash ?? START_CASH)}</b></div></div>
       <div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><div class="tcards">${typeCards}</div></div>
       <div class="card"><h3>2 · Yer seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir.</p>
         <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div></div>
@@ -217,15 +218,21 @@ export function startPlayer(room, brokerParam, testTag) {
     if (p.role === 'uretici') {
       const capex = capexOf(d), cf = techCF(d.tech, B.region), avail = d.mw * cf, fixed = capex * 1e6 * CRF_DAY, mc = techMC(d.tech);
       const be = avail > 0 ? mc + fixed / (avail * HOURS) : Infinity;
-      el.innerHTML = `<div class="budget"><i style="width:${Math.min(100, 100 * capex / PRODUCER_BUDGET)}%"></i></div>
+      el.innerHTML = `${landRows(p)}<div class="budget"><i style="width:${Math.min(100, 100 * capex / PRODUCER_BUDGET)}%"></i></div>
         ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Teklifin', `${tl(d.offer)} TL/MWh`, d.offer < mc ? 'bad' : '']])}
         ${be > PRICE_CAP ? '<p class="bad small">Tavan fiyatta bile sabit maliyetini çıkaramayabilirsin.</p>' : ''}${d.offer < mc ? '<p class="bad small">Teklifin marjinal maliyetinin altında: her MWh zarar.</p>' : ''}`;
     } else {
       const S = SECTORS[d.sector]; const firm = d.mw * S.firm;
       const bill = pr => d.mw * pr * HOURS;
-      el.innerHTML = `${rows([['Kesilemez yük', `${f1(firm)} MW`], ['Esnek yük', `${f1(d.mw - firm)} MW · teklif ${tl(d.bid)} TL`], ['Fatura @2.500 TL', mtl(bill(2500))], ['Fatura @3.400 TL', mtl(bill(PRICE_CAP)), bill(PRICE_CAP) > FACTORY_BUDGET * 1e6 ? 'bad' : ''], ['Günlük enerji bütçesi', mtl(FACTORY_BUDGET * 1e6)], ['Hayatta kalma şartı', `en az %${MIN_SERVED * 100} karşılanma, bütçeyi aşmamak`]])}
-        ${S.firm < MIN_SERVED ? `<p class="warn small">Dikkat: kesilemez yükün %${Math.round(S.firm * 100)}. Esnek teklifin düşük kalırsa %${MIN_SERVED * 100} şartının altına düşebilirsin.</p>` : ''}`;
+      el.innerHTML = `${landRows(p)}${rows([['Kesilemez yük', `${f1(firm)} MW`], ['Esnek yük', `${f1(d.mw - firm)} MW · teklif ${tl(d.bid)} TL`], ['Fatura @2.500 TL', mtl(bill(2500))], ['Fatura @3.400 TL', mtl(bill(PRICE_CAP)), bill(PRICE_CAP) > FACTORY_BUDGET * 1e6 ? 'bad' : ''], ['Karşılanmayan talep cezası', `${tl(2000)} TL/MWh`], ['Elenme', 'kasa eksiye düşerse iflas']])}
+        ${S.firm < MIN_SERVED ? `<p class="warn small">Dikkat: kesilemez yükün %${Math.round(S.firm * 100)}. Esnek teklifin düşük kalırsa üretimin kısılır, karşılanmayan her MWh için ceza ödersin.</p>` : ''}`;
     }
+  }
+  function landRows(p) {
+    const d = me.draft, land = landCost(d.bus, d.mw), cash = p.cash ?? START_CASH;
+    const R = REGIONS[BUSES[BUS_IDX[d.bus]].region];
+    const note = st.round === 1 ? 'Antrenmanda ödenmez, 2. turda kasandan düşülür.' : st.round === 2 ? 'Bu turun sonunda kasandan düşülecek.' : 'Arsan zaten ödendi.';
+    return `<div class="wallet card2">${rows([['Kasan', `<b>${mm(cash)}</b>`], st.round <= 2 && ['Arsa bedeli', `${mm(land)} <small>(${esc(R.name)})</small>`], st.round <= 2 && ['Arsadan sonra', mm(cash - land), cash - land < 20 ? 'bad' : '']])}<small class="muted">${note} Her tur ${PERIOD_DAYS} günlük kâr/zarar kasana eklenir.</small></div>`;
   }
   function updateLive() {
     renderConn();
@@ -246,12 +253,13 @@ export function startPlayer(room, brokerParam, testTag) {
     if (!r) { s.innerHTML = `<div class="card center"><h2>Bu turda yoktun</h2></div>`; return; }
     const res = { lmp: st.sys.lmp, binding: st.sys.binding };
     const tips = tipsFor(p, r, res);
-    const all = Object.entries(st.res).sort((a, b) => b[1].score - a[1].score);
+    const all = Object.entries(st.res).sort((a, b) => b[1].cashAfter - a[1].cashAfter);
     const rank = all.findIndex(([id]) => id === p.id) + 1;
     const nm = id => (id === '__import' ? 'Ulusal şebeke' : st.players.find(x => x.id === id)?.name || '?');
     const justOut = p.out && p.outRound === st.round;
     const risk = st.round === 1 && r.fail.length;
-    const head = justOut ? `<div class="banner bad">💥 ELENDİN: ${esc(p.why)}</div>` : risk ? `<div class="banner warn">⚠️ Bu bir eleme turu olsaydı elenirdin: ${esc(r.fail.join(', '))}</div>` : st.round >= 2 ? '<div class="banner ok">✅ Hayattasın!</div>' : '<div class="banner ok">✅ Antrenman turu: güvendesin</div>';
+    const head = justOut ? `<div class="banner bad">💥 İFLAS ETTİN: ${esc(p.why)}</div>` : risk ? `<div class="banner warn">⚠️ Gerçek tur olsaydı iflas ederdin (kasa ${mm(r.cashAfter)}).</div>` : st.round >= 2 ? `<div class="banner ok">✅ Ayaktasın! Kasan: ${mm(r.cashAfter)}</div>` : '<div class="banner ok">✅ Antrenman turu: kasan değişmedi</div>';
+    const wallet = `<div class="card"><h3>💰 Kasa ${r.practice ? '<span class="tag">antrenman: olsaydı</span>' : ''}</h3>${rows([['Tur başı kasa', mm(r.cashBefore)], r.land && ['Arsa bedeli', '−' + mm(r.land), 'bad'], ['Bu turun kâr/zararı (' + PERIOD_DAYS + ' gün)', (r.delta >= 0 ? '+' : '') + mm(r.delta), r.delta < 0 ? 'bad' : 'ok'], r.penalty > 0 && ['…içindeki üretim kaybı cezası', mtl(r.penalty * PERIOD_DAYS)], ['Tur sonu kasa', `<b>${mm(r.cashAfter)}</b>`, r.cashAfter < 0 ? 'bad' : '']])}</div>`;
     const body = p.role === 'uretici' ? rows([
       ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
       ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
@@ -269,7 +277,8 @@ export function startPlayer(room, brokerParam, testTag) {
     ]);
     const bind = (st.sys.binding || []).map(b => `<li>Hat ${LINES[b.line][0]}–${LINES[b.line][1]} · gölge fiyat ${tl(b.shadow)} TL/MWh</li>`).join('');
     s.innerHTML = `${head}
-      <div class="card"><div class="scorebox"><div><span>Denge puanı</span><b>${r.score}</b></div><div><span>Sınıf sırası</span><b>${rank}/${all.length}</b></div></div>${body}</div>
+      <div class="card"><div class="scorebox"><div><span>Kasa</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Sınıf sırası</span><b>${rank}/${all.length}</b></div></div>${body}</div>
+      ${wallet}
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
       <div class="card"><h3>Şebekenin durumu</h3><div id="mini">${miniMap(p.cfg?.bus)}</div>
         <p class="small muted">Kırmızı hatlar darboğaz. Darboğaz maliyeti: ${mtl(st.sys.cong)} / gün · kayıplar ${f1(st.sys.loss)} MW</p>${bind ? `<ul class="small">${bind}</ul>` : ''}</div>
@@ -282,7 +291,8 @@ export function startPlayer(room, brokerParam, testTag) {
     $('#screen').innerHTML = `<div class="card center final">
       <div class="big">${i === 0 ? '👑' : i > 0 ? '🏅' : '🏁'}</div>
       <h2>${i === 0 ? 'BAŞ MÜHENDİS SENSİN!' : i > 0 ? `${i + 1}. oldun!` : 'Oyun bitti'}</h2>
-      <ol class="podiumlist">${pod.map(id => `<li>${esc(nm(id))}</li>`).join('')}</ol>
+      <p>Kasan: <b>${mm(p.cash)}</b></p>
+      <ol class="podiumlist">${pod.map(id => `<li>${esc(nm(id))} · ${mm(st.players.find(x => x.id === id)?.cash)}</li>`).join('')}</ol>
       <p class="muted">Teşekkürler! Projeksiyondaki "anarşinin bedeli" sonucuna bak.</p></div>`;
   }
   function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3200); }
