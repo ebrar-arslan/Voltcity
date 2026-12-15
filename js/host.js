@@ -142,16 +142,19 @@ export function startHost({ solo = false } = {}) {
     const prev = p.cfg;
     if (p.role === 'uretici') {
       if (!TECHS[c.tech]) return null;
-      if (!allowedAt('uretici', c.tech, bus) && !(S.round === 3 && prev)) return null;
       const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)) };
-      out.mw = Math.min(out.mw, maxProducerMW(out.tech, bus));
-      if (S.round === 3 && prev) { out.tech = prev.tech; out.bus = prev.bus; }
+      // yer ilk turdan sonra sabit; teknoloji finalde sabit
+      if (S.round >= 2 && prev) out.bus = prev.bus;
+      if (S.round === 3 && prev) out.tech = prev.tech;
+      if (!allowedAt('uretici', out.tech, out.bus)) { if (prev) out.tech = prev.tech; else return null; }
+      out.mw = Math.min(out.mw, maxProducerMW(out.tech, out.bus));
       return out;
     }
     if (!SECTORS[c.sector]) return null;
-    if (!allowedAt('fabrika', c.sector, bus) && !(S.round === 3 && prev)) return null;
     const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)) };
-    if (S.round === 3 && prev) { out.sector = prev.sector; out.bus = prev.bus; }
+    if (S.round >= 2 && prev) out.bus = prev.bus;
+    if (S.round === 3 && prev) out.sector = prev.sector;
+    if (!allowedAt('fabrika', out.sector, out.bus)) { if (prev) out.sector = prev.sector; else return null; }
     return out;
   }
 
@@ -186,7 +189,8 @@ export function startHost({ solo = false } = {}) {
       else if (prevR?.warn?.length) c.mw = Math.max(10, c.mw - 8);
       return c;
     }
-    const fresh = botConfig(p.role);
+    const fresh = { ...botConfig(p.role, undefined, { bus: c.bus }) };
+    if (!allowedAt(p.role, fresh.tech || fresh.sector, c.bus)) { fresh.tech = c.tech; fresh.sector = c.sector; }
     if (prevR && (prevR.fail?.length || prevR.warn?.length)) return Math.random() < 0.5 ? fresh : { ...c, mw: Math.max(p.role === 'uretici' ? 20 : 10, c.mw - 10) };
     return Math.random() < 0.3 ? fresh : c;
   }
@@ -317,13 +321,15 @@ export function startHost({ solo = false } = {}) {
     if (!res) return `<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>${tab === 'bottleneck' ? regionLegend() : ''}`;
     if (tab === 'bottleneck') {
       const lm = res.lmp.filter(v => v != null);
+      const whoAt = bus => list().filter(p => p.cfg?.bus === bus && !p.out).map(p => `${p.role === 'uretici' ? '⚡' : '🏭'}${esc(p.name)}`).join(', ') || 'kimse yok';
       const maxL = Math.max(1, ...lm);
       const lmpRows = BUSES.map((b, n) => ({ b, v: res.lmp[n] })).filter(x => x.v != null).sort((a, b) => b.v - a.v);
       const bind = res.binding.map(b => {
         const L = LINES[b.line], lr = res.lines[b.line];
         const fromB = lr.P >= 0 ? L[0] : L[1], toB = lr.P >= 0 ? L[1] : L[0];
         return `<li data-pick="line:${b.line}"><b>${esc(lineName(b.line))}</b><small>Gölge fiyat <b>${tl(Math.max(0, b.shadow))} TL/MWh</b> · ${f1(Math.abs(lr.P))}/${f1(lr.limit)} MW</small>
-          <small class="why">Akış ${esc(busName(fromB))} → ${esc(busName(toB))} yönünde. ${res.lmp[BUS_IDX[toB]] - res.lmp[BUS_IDX[fromB]] >= 1 ? `Hat dolu olduğu için fiyat ${tl(res.lmp[BUS_IDX[fromB]])} TL'den ${tl(res.lmp[BUS_IDX[toB]])} TL'ye çıkıyor.` : 'Hat dolu; iki uçta da enerji yetmediği için fiyat tavanda.'}</small></li>`;
+          <small class="why">Akış ${esc(busName(fromB))} → ${esc(busName(toB))} yönünde. ${res.lmp[BUS_IDX[toB]] - res.lmp[BUS_IDX[fromB]] >= 1 ? `Hat dolu olduğu için fiyat ${tl(res.lmp[BUS_IDX[fromB]])} TL'den ${tl(res.lmp[BUS_IDX[toB]])} TL'ye çıkıyor.` : 'Hat dolu; iki uçta da enerji yetmediği için fiyat tavanda.'}</small>
+          <small class="who">${whoAt(fromB)} <b>➜</b> ${whoAt(toB)}</small></li>`;
       }).join('');
       return `
         <div class="kpis">

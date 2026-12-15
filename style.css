@@ -198,3 +198,11 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 .final .after{opacity:0;animation:podin .8s 5.6s forwards}
 .scorebox b.neg{color:#fca5a5}
 .minimap line.off{opacity:.15}.minimap text.cap.off{display:none}
+.binds{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.binds li{background:#1e293b;border-radius:10px;padding:8px 10px;font-size:13px;border-left:3px solid #ef4444}
+.binds li.mine{background:#3b1d1d}
+.bwho{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;margin-top:6px}
+.bwho small{display:block;color:#94a3b8;font-size:11px}.bwho>span{color:#ef4444;font-size:18px}
+details.more summary{cursor:pointer;font-weight:600;color:#cbd5e1}details.more[open] summary{margin-bottom:8px}
+.minimap line.bind{stroke-width:2.4px}
+.blist small.who{display:block;margin-top:4px;color:#e2e8f0}

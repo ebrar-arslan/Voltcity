@@ -123,7 +123,7 @@ export const LIMITS = {
 };
 
 export const ROUND_INFO = {
-  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Sonuçları gör, sonra her şeyi değiştirebilirsin.' },
-  2: { title: '2. Tur — Gerçek Para', desc: 'Arsa bedeli kasandan düşülür, 30 günlük kâr/zarar kasana eklenir. Kasası eksiye düşen iflas eder.' },
-  3: { title: '3. Tur — Final', desc: 'Tesisler kuruldu: yer ve teknoloji sabit. Kapasite ve fiyatla dengeyi kurun. En çok parası kalan Baş Mühendis olur.' },
+  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Ama dikkat: burada seçtiğin YER oyun boyunca sabit kalır.' },
+  2: { title: '2. Tur — Gerçek Para', desc: 'Yerin sabit. Arsa bedeli kasandan düşülür, 30 günlük kâr/zarar kasana eklenir. Kasası eksiye düşen iflas eder.' },
+  3: { title: '3. Tur — Final', desc: 'Tesisler kuruldu: yer ve teknoloji sabit. Sadece büyüklüğü ayarlayabilirsin. En çok parası kalan Baş Mühendis olur.' },
 };
