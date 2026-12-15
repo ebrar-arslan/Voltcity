@@ -190,3 +190,10 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 .phonebox .pbar{display:flex;justify-content:space-between;align-items:center;padding:6px 10px 6px 16px;background:#111a2e}.phonebox .pbar button{min-height:32px;padding:2px 12px}
 .phonebox iframe{flex:1;border:0;width:100%}
 @media(max-width:1300px){.phonebox{right:344px;width:340px}}
+.podium.reveal .pod{opacity:0;transform:translateY(40px);animation:podin .8s forwards}
+.podium.reveal .pod.p3{animation-delay:.6s}.podium.reveal .pod.p2{animation-delay:2.2s}.podium.reveal .pod.p1{animation-delay:5s}
+@keyframes podin{to{opacity:1;transform:none}}
+.final .drum{font-size:22px;font-weight:700;color:var(--acc);animation:drum 5s forwards}
+@keyframes drum{0%,85%{opacity:1}100%{opacity:0;height:0;margin:0}}
+.final .after{opacity:0;animation:podin .8s 5.6s forwards}
+.scorebox b.neg{color:#fca5a5}

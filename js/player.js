@@ -94,7 +94,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     $('#screen').innerHTML = `<div class="card role ${p.role}">
       <div class="big">${prod ? '⚡' : '🏭'}</div>
       <h2>Merhaba ${esc(p.name)}, sen bir <b>${prod ? 'ÜRETİCİ' : 'FABRİKA'}</b>sın</h2>
-      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, kapasiteni ve elektriği kaça satacağını sen seçeceksin. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.'}</p>
+      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini ve büyüklüğünü sen seçeceksin; elektriğin bulunduğun yerin fiyatından satılır. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Herkes 100 M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.'}</p>
       <p class="muted">Oyun başlamayı bekliyor… Projeksiyona bak.</p></div>`;
   }
   function renderOut(p) {
@@ -269,14 +269,14 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     ]) : rows([
       ['Karşılanan', `<b>${f1(r.served)} / ${r.req} MW</b> (${pct(r.ratio)})`, r.ratio < MIN_SERVED ? 'bad' : ''],
       ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
-      ['Fatura / bütçe', `${mtl(r.bill)} / ${mtl(r.budget)}`, r.bill > r.budget ? 'bad' : ''],
+      ['Günlük fatura', mtl(r.bill)],
       ['Üretim değeri', mtl(r.value)],
       ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
       ['Elektriğin geldiği yerler', r.from.map(t => `${esc(nm(t.id))}: ${f1(t.mw)} MW`).join('<br>') || '—'],
     ]);
     const bind = (st.sys.binding || []).map(b => `<li>Hat ${LINES[b.line][0]}–${LINES[b.line][1]} · gölge fiyat ${tl(b.shadow)} TL/MWh</li>`).join('');
     s.innerHTML = `${head}
-      <div class="card"><div class="scorebox"><div><span>Kasa</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Sınıf sırası</span><b>${rank}/${all.length}</b></div></div>${body}</div>
+      <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div><p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p>${body}</div>
       ${wallet}
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
       <div class="card"><h3>Şebekenin durumu</h3><div id="mini">${miniMap(p.cfg?.bus)}</div>
@@ -290,7 +290,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     $('#screen').innerHTML = `<div class="card center final">
       <div class="big">${i === 0 ? '👑' : i > 0 ? '🏅' : '🏁'}</div>
       <h2>${i === 0 ? 'BAŞ MÜHENDİS SENSİN!' : i > 0 ? `${i + 1}. oldun!` : 'Oyun bitti'}</h2>
-      <p>Kasan: <b>${mm(p.cash)}</b></p>
+      <p>Kasan: <b>${mm(p.cash)}</b>${p.out ? ' · iflas ettin' : ` · sıran: <b>${st.players.filter(x => !x.out).sort((a, b) => (b.cash ?? 0) - (a.cash ?? 0)).findIndex(x => x.id === p.id) + 1}/${st.players.filter(x => !x.out).length}</b>`}</p>
       <ol class="podiumlist">${pod.map(id => `<li>${esc(nm(id))} · ${mm(st.players.find(x => x.id === id)?.cash)}</li>`).join('')}</ol>
       <p class="muted">Teşekkürler! Projeksiyondaki "anarşinin bedeli" sonucuna bak.</p></div>`;
   }
