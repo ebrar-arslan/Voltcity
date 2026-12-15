@@ -3,10 +3,10 @@ import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
-  BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC,
+  BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
 } from './common.js';
 
 const KEY = 'ee303grid-host';
@@ -121,13 +121,14 @@ export function startHost({ solo = false } = {}) {
     const prev = p.cfg;
     if (p.role === 'uretici') {
       if (!TECHS[c.tech]) return null;
-      if (TECHS[c.tech].only && BUSES[BUS_IDX[bus]].region !== TECHS[c.tech].only) return null;
+      if (!allowedAt('uretici', c.tech, bus) && !(S.round === 3 && prev)) return null;
       const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)), offer: Math.round(clamp(c.offer, LIMITS.offer)) };
       out.mw = Math.min(out.mw, maxProducerMW(out.tech, bus));
       if (S.round === 3 && prev) { out.tech = prev.tech; out.bus = prev.bus; }
       return out;
     }
     if (!SECTORS[c.sector]) return null;
+    if (!allowedAt('fabrika', c.sector, bus) && !(S.round === 3 && prev)) return null;
     const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)), bid: Math.round(clamp(c.bid, LIMITS.bid)) };
     if (S.round === 3 && prev) { out.sector = prev.sector; out.bus = prev.bus; }
     return out;
@@ -212,7 +213,7 @@ export function startHost({ solo = false } = {}) {
 
   /* ------------------------------------------------ arayüz */
   function renderAll() {
-    renderTop(); renderPanel(); renderOverlay(); renderDetails();
+    renderTop(); renderPanel(); renderStrip(); renderOverlay(); renderDetails();
     map.setPlayers(list());
     if (!res) map.setLineScale(previewScale(active()));
     map.autoRotate(S.phase === 'lobby');
@@ -301,7 +302,7 @@ export function startHost({ solo = false } = {}) {
         <h3>📍 Baralara göre fiyat (LMP, TL/MWh)</h3>
         <div class="bars">${lmpRows.map(({ b, v }) => `<div class="bar" data-pick="bus:${b.id}"><span>B${b.id} ${esc(b.name)}</span><i style="width:${Math.max(2, 100 * v / maxL)}%;background:${REGIONS[b.region].color}"></i><b>${tl(v)}</b></div>`).join('')}</div>
         <h3>📈 En yüklü hatlar (AC)</h3>
-        <div class="bars">${res.lines.map((l, i) => ({ l, i })).sort((a, b) => b.l.loading - a.l.loading).slice(0, 6).map(({ l, i }) => `<div class="bar" data-pick="line:${i}"><span>${l.from}–${l.to}${l.trafo ? ' (trafo)' : ''}</span><i style="width:${Math.min(100, 100 * l.loading)}%;background:${l.loading > 0.98 ? '#ef4444' : l.loading > 0.7 ? '#eab308' : '#22c55e'}"></i><b>${pct(l.loading)}</b></div>`).join('')}</div>
+        <div class="bars">${res.lines.map((l, i) => ({ l, i })).sort((a, b) => b.l.loading - a.l.loading).slice(0, 6).map(({ l, i }) => `<div class="bar" data-pick="line:${i}"><span>${l.from}–${l.to}${l.trafo ? ' (trafo)' : l.cable ? ' (kablo)' : ''}</span><i style="width:${Math.min(100, 100 * l.loading)}%;background:${l.loading > 0.98 ? '#ef4444' : l.loading > 0.7 ? '#eab308' : '#22c55e'}"></i><b>${pct(l.loading)}</b></div>`).join('')}</div>
         <p class="muted small">Newton-Raphson ${res.converged ? `${res.iter} iterasyonda yakınsadı` : 'yakınsamadı (DC sonuçları gösteriliyor)'} · şebeke ölçeği ×${f1(res.S)}</p>`;
     }
     if (tab === 'flows') {
@@ -319,6 +320,41 @@ export function startHost({ solo = false } = {}) {
         <ol class="rank">${rk.map(([id, r], i) => { const p = S.players[id]; return `<li data-pick="player:${esc(id)}" class="${i < 3 ? 'top' : ''} ${p?.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(p?.name)}<small>${esc(typeLabel(p))} · kâr ${mtl(r.profit)}</small></div><span class="score">${r.score}</span>${r.fail.length ? `<span class="tag ${S.round === 2 ? 'bad' : 'warn'}" title="${esc(r.fail.join(', '))}">${S.round === 1 ? 'riskte' : '✗'}</span>` : ''}</li>`; }).join('')}</ol>`;
     }
     return '';
+  }
+  // sol şerit: kim ne kadar üretiyor / tüketiyor, hangi fiyattan
+  function renderStrip() {
+    const ps = list().filter(p => p.cfg);
+    const showRes = res && (S.phase === 'results' || S.phase === 'final');
+    const prods = ps.filter(p => p.role === 'uretici').map(p => {
+      const reg = BUSES[BUS_IDX[p.cfg.bus]].region, cf = techCF(p.cfg.tech, reg), r = showRes ? res.results[p.id] : null;
+      return { p, avail: p.cfg.mw * cf, r };
+    }).sort((a, b) => a.p.cfg.offer - b.p.cfg.offer);
+    const facts = ps.filter(p => p.role === 'fabrika').map(p => ({ p, r: showRes ? res.results[p.id] : null }))
+      .sort((a, b) => (b.r ? b.r.served : b.p.cfg.mw) - (a.r ? a.r.served : a.p.cfg.mw));
+    const mx = Math.max(1, ...prods.map(x => x.avail), ...facts.map(x => x.p.cfg.mw));
+    const totAvail = prods.reduce((a, x) => a + x.avail, 0), totGen = showRes ? prods.reduce((a, x) => a + (x.r?.P || 0), 0) : null;
+    const totDem = facts.reduce((a, x) => a + x.p.cfg.mw, 0), totSrv = showRes ? facts.reduce((a, x) => a + (x.r?.served || 0), 0) : null;
+    const cityLoad = BUSES.reduce((a, b) => a + b.load[0] * 0.3, 0);
+    const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
+        <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} B${p.cfg.bus}</small></div>
+        <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
+        <div class="pr"><b>${tl(p.cfg.offer)}</b>${r ? `<small class="${r.profit < 0 ? 'bad' : 'ok'}">${(r.profit / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M</small>` : '<small>teklif</small>'}</div></li>`;
+    const factRow = ({ p, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
+        <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} B${p.cfg.bus}</small></div>
+        <div class="mw"><i class="cap dem" style="width:${100 * p.cfg.mw / mx}%"></i>${r ? `<i class="use dem" style="width:${100 * r.served / mx}%"></i>` : ''}<span>${r ? `${f1(r.served)}/${p.cfg.mw}` : p.cfg.mw} MW</span></div>
+        <div class="pr"><b>${r ? tl(r.lmp) : tl(p.cfg.bid)}</b><small class="${r && r.bill > r.budget ? 'bad' : ''}">${r ? `fatura ${(r.bill / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M` : SECTORS[p.cfg.sector].firm >= 1 ? 'kesilemez' : 'esnek teklif'}</small></div></li>`;
+    const waiting = list().filter(p => !p.cfg && !p.out).length;
+    $('#strip').innerHTML = `
+      <div class="sh"><b>Piyasa şeridi</b><small>${showRes ? 'Sonuç: MW ve TL/MWh' : 'Canlı teklifler'}${waiting ? ` · ${waiting} kişi seçiyor` : ''}</small></div>
+      <div class="tot">
+        <div><span>Arz</span><b>${showRes ? f1(totGen + res.importSlack) : f1(totAvail)} MW</b><small>${showRes ? `oyuncular ${f1(totGen)} + ithalat ${f1(res.importSlack)}` : 'kullanılabilir kapasite'}</small></div>
+        <div><span>Talep</span><b>${showRes ? f1(totSrv + cityLoad) : f1(totDem + cityLoad)} MW</b><small>fabrikalar ${showRes ? f1(totSrv) : f1(totDem)} + şehir ${f1(cityLoad)}</small></div>
+      </div>
+      <h4>⚡ Üretim <small>teklif sırasıyla (liyakat sırası)</small></h4>
+      <ul class="sl">${prods.map(prodRow).join('') || '<li class="empty">—</li>'}</ul>
+      <h4>🏭 Tüketim <small>${showRes ? 'karşılanan / istenen, bara fiyatı' : 'talep ve esnek teklif'}</small></h4>
+      <ul class="sl">${facts.map(factRow).join('') || '<li class="empty">—</li>'}</ul>`;
+    $('#strip').querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { const [k, id] = el.dataset.pick.split(':'); selected = { kind: k, id }; map.focus(k, id); renderDetails(); });
   }
   function regionLegend() {
     return `<h3>Bölgeler</h3><ul class="regions">${Object.values(REGIONS).map(r => `<li><i style="background:${r.color}"></i><div><b>${esc(r.name)}</b><small>${esc(r.desc)} Rüzgâr KF ${pct(r.wind)}, güneş KF ${pct(r.solar)}, arsa ×${r.land}</small></div></li>`).join('')}</ul>`;
@@ -363,7 +399,7 @@ export function startHost({ solo = false } = {}) {
     }
     if (S.phase !== 'computing') { o.className = 'overlay'; o.innerHTML = ''; }
   }
-  function joinUrl() { return `${location.origin}${location.pathname}?r=${S.room}&b=${S.broker}`.replace(/index\.html$/, ''); }
+  function joinUrl() { return `${location.origin}${location.pathname.replace(/index\.html$/, '')}?r=${S.room}&b=${S.broker}`; }
   function qrSvg(text) {
     try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { return ''; }
   }
@@ -414,7 +450,7 @@ export function startHost({ solo = false } = {}) {
       ]);
     } else if (selected.kind === 'line') {
       const l = selected.id, L = LINES[l], r = res?.lines[l];
-      html = `<h3>${L[6] ? 'Transformatör' : 'İletim hattı'} ${L[0]}–${L[1]}</h3><p class="muted">${esc(lineName(l))}</p>` + rows([
+      html = `<h3>${['İletim hattı', 'Transformatör', 'Deniz altı kablosu'][L[6]]} ${L[0]}–${L[1]}</h3><p class="muted">${esc(lineName(l))}</p>` + rows([
         ['R / X (pu)', `${L[2]} / ${L[3]}`],
         ['Kapasite', `${f1(r ? r.limit : L[5])} MW`],
         r && [`P / Q (${L[0]}→${L[1]})`, `${f1(r.Pij)} MW / ${f1(r.Qij)} MVAr`],
@@ -507,10 +543,11 @@ export function startHost({ solo = false } = {}) {
 const HOST_HTML = `
 <header id="top"></header>
 <main>
+  <aside id="strip"></aside>
   <div id="map"></div>
   <aside id="panel"></aside>
   <div id="details" class="details"></div>
-  <div id="legend"><span><i style="background:#22c55e"></i>rahat</span><span><i style="background:#eab308"></i>%70+</span><span><i style="background:#ef4444"></i>dolu / darboğaz</span><span class="muted">Kalınlık = MW · Tıkla: detay</span></div>
+  <div id="legend"><span><i style="background:#22d3ee"></i>rahat</span><span><i style="background:#eab308"></i>%70+</span><span><i style="background:#ef4444"></i>dolu / darboğaz</span><span class="muted">Kalınlık = MW · Tıkla: detay</span></div>
 </main>
 <div id="overlay" class="overlay"></div>
 <div id="modal" class="overlay"></div>

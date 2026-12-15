@@ -10,33 +10,48 @@ export const FACTORY_BUDGET = 3.5;     // milyon TL / gün enerji bütçesi
 export const MIN_SERVED = 0.6;         // fabrikanın hayatta kalması için asgari karşılanma oranı
 
 export const REGIONS = {
-  kiyi:   { name: 'Kıyı',          color: '#3f9fc4', land: 1.25, wind: 0.45, solar: 0.20, desc: 'Güçlü rüzgâr, pahalı arsa. Ulusal şebeke bağlantısı burada.' },
-  sanayi: { name: 'Sanayi Bölgesi', color: '#b0703a', land: 1.15, wind: 0.20, solar: 0.18, desc: 'Yüksek talep, hatlar zaten dolu. Darboğaz riski yüksek.' },
-  ova:    { name: 'Güney Ovası',    color: '#d9b53b', land: 0.85, wind: 0.25, solar: 0.30, desc: 'Bol güneş, ucuz arsa ama tek ve ince bir hatla bağlı.' },
-  sehir:  { name: 'Şehir Merkezi',  color: '#8c7bb8', land: 1.35, wind: 0.15, solar: 0.17, desc: 'Arsa çok pahalı, tüketim merkezine yakın, kayıplar az.' },
-  dag:    { name: 'Dağlar',         color: '#5f8a4e', land: 0.75, wind: 0.35, solar: 0.22, desc: 'Ucuz arsa, hidro imkânı, ama uzak: hatlar uzun ve kayıplı.' },
+  kiyi:   { name: 'Kıyı',           color: '#e0c27a', land: 1.25, wind: 0.42, solar: 0.20, desc: 'Deniz kenarı: güçlü rüzgâr, pahalı arsa. Ulusal şebeke bağlantısı burada.' },
+  acik:   { name: 'Açık Deniz',     color: '#1e88c8', land: 1.60, wind: 0.55, solar: 0.00, desc: 'Denizin ortası: en güçlü rüzgâr ama sadece rüzgâr santrali kurulur, deniz altı kablosu sınırlı.', onlyTech: ['ruzgar'], noFactory: true },
+  sanayi: { name: 'Sanayi Bölgesi', color: '#a0522d', land: 1.15, wind: 0.20, solar: 0.18, desc: 'Yüksek talep, hatlar zaten dolu. Darboğaz riski yüksek.' },
+  ova:    { name: 'Güney Ovası',    color: '#e6b422', land: 0.85, wind: 0.25, solar: 0.30, desc: 'Bol güneş, ucuz arsa ama tek ve ince bir hatla bağlı.' },
+  sehir:  { name: 'Şehir Merkezi',  color: '#9b8fd1', land: 1.35, wind: 0.15, solar: 0.17, desc: 'Arsa çok pahalı, tüketim merkezine yakın, kayıplar az.' },
+  dag:    { name: 'Dağ Tepesi',     color: '#4f9a52', land: 0.75, wind: 0.38, solar: 0.24, desc: 'Zirvede: ucuz arsa, hidro imkânı, ama uzak: hatlar uzun ve kayıplı.' },
 };
+export function allowedAt(role, kind, busId) {
+  const R = REGIONS[BUSES[BUS_IDX[busId]].region];
+  if (role === 'fabrika') return !R.noFactory;
+  if (R.onlyTech && !R.onlyTech.includes(kind)) return false;
+  const T = TECHS[kind];
+  if (T && T.only && T.only !== BUSES[BUS_IDX[busId]].region) return false;
+  return true;
+}
 
-// x,z harita koordinatları (-50..50). Batı = deniz.
+// 20 bara. x,z harita koordinatları; batı = deniz (x < -32).
 export const BUSES = [
-  { id: 1,  name: 'Liman TM',        region: 'kiyi',   x: -40, z: -6,  load: [0, 0] },
-  { id: 2,  name: 'Fener TM',        region: 'kiyi',   x: -30, z: -24, load: [21.7, 12.7] },
-  { id: 3,  name: 'Döküm TM',        region: 'sanayi', x: -12, z: -40, load: [94.2, 19.0] },
-  { id: 4,  name: 'OSB Merkez TM',   region: 'sanayi', x: -6,  z: -14, load: [47.8, -3.9] },
-  { id: 5,  name: 'Sahil TM',        region: 'kiyi',   x: -27, z: 8,   load: [7.6, 1.6] },
-  { id: 6,  name: 'Çarşı TM',        region: 'sehir',  x: -6,  z: 16,  load: [11.2, 7.5] },
-  { id: 7,  name: 'Kavşak Trafo',    region: 'sanayi', x: 8,   z: -4,  load: [0, 0] },
-  { id: 8,  name: 'Ova GES Trafo',   region: 'ova',    x: -6,  z: 42,  load: [0, 0] },
-  { id: 9,  name: 'Rafineri TM',     region: 'sanayi', x: 20,  z: -16, load: [29.5, 16.6] },
-  { id: 10, name: 'Üniversite TM',   region: 'sehir',  x: 22,  z: 6,   load: [9.0, 5.8] },
-  { id: 11, name: 'Meydan TM',       region: 'sehir',  x: 9,   z: 20,  load: [3.5, 1.8] },
-  { id: 12, name: 'Yayla TM',        region: 'dag',    x: 18,  z: 40,  load: [6.1, 1.6] },
-  { id: 13, name: 'Zirve TM',        region: 'dag',    x: 34,  z: 26,  load: [13.5, 5.8] },
-  { id: 14, name: 'Geçit TM',        region: 'dag',    x: 40,  z: -4,  load: [14.9, 5.0] },
+  { id: 1,  name: 'Liman TM',         region: 'kiyi',   x: -27, z: -4,  load: [0, 0] },
+  { id: 2,  name: 'Fener TM',         region: 'kiyi',   x: -24, z: -28, load: [21.7, 12.7] },
+  { id: 3,  name: 'Döküm TM',         region: 'sanayi', x: -4,  z: -44, load: [94.2, 19.0] },
+  { id: 4,  name: 'OSB Merkez TM',    region: 'sanayi', x: 0,   z: -18, load: [47.8, -3.9] },
+  { id: 5,  name: 'Sahil TM',         region: 'kiyi',   x: -26, z: 20,  load: [7.6, 1.6] },
+  { id: 6,  name: 'Çarşı TM',         region: 'sehir',  x: 0,   z: 12,  load: [11.2, 7.5] },
+  { id: 7,  name: 'Kavşak Trafo',     region: 'sanayi', x: 15,  z: -4,  load: [0, 0] },
+  { id: 8,  name: 'Ova GES Trafo',    region: 'ova',    x: 2,   z: 48,  load: [0, 0] },
+  { id: 9,  name: 'Rafineri TM',      region: 'sanayi', x: 28,  z: -22, load: [29.5, 16.6] },
+  { id: 10, name: 'Üniversite TM',    region: 'sehir',  x: 30,  z: 6,   load: [9.0, 5.8] },
+  { id: 11, name: 'Meydan TM',        region: 'sehir',  x: 15,  z: 22,  load: [3.5, 1.8] },
+  { id: 12, name: 'Yayla Tepesi TM',  region: 'dag',    x: 42,  z: 42,  load: [6.1, 1.6] },
+  { id: 13, name: 'Zirve TM',         region: 'dag',    x: 56,  z: 18,  load: [13.5, 5.8] },
+  { id: 14, name: 'Kartal Tepesi TM', region: 'dag',    x: 54,  z: -14, load: [14.9, 5.0] },
+  { id: 15, name: 'Rüzgâr Adası',     region: 'acik',   x: -58, z: -26, load: [0, 0] },
+  { id: 16, name: 'Derin Deniz Platformu', region: 'acik', x: -66, z: 2, load: [0, 0] },
+  { id: 17, name: 'Mercan Adası',     region: 'acik',   x: -56, z: 30,  load: [0, 0] },
+  { id: 18, name: 'Tersane TM',       region: 'sanayi', x: 14,  z: -38, load: [12.0, 4.0] },
+  { id: 19, name: 'Ayçiçeği Trafo',   region: 'ova',    x: 20,  z: 52,  load: [0, 0] },
+  { id: 20, name: 'Yeni Mahalle TM',  region: 'sehir',  x: -12, z: 30,  load: [8.0, 3.0] },
 ];
 export const BUS_IDX = Object.fromEntries(BUSES.map((b, i) => [b.id, i]));
 
-// from, to, R, X, B (pu), temel kapasite MW, trafo mu
+// from, to, R, X, B (pu), temel kapasite MW, tür (0 hat, 1 trafo, 2 deniz altı kablosu)
 export const LINES = [
   [1, 2, 0.01938, 0.05917, 0.0528, 120, 0],
   [1, 5, 0.05403, 0.22304, 0.0492, 70, 0],
@@ -58,6 +73,15 @@ export const LINES = [
   [10, 11, 0.08205, 0.19207, 0.0, 22, 0],
   [12, 13, 0.39766, 0.19988, 0.0, 16, 0],
   [13, 14, 0.30767, 0.34802, 0.0, 16, 0],
+  [15, 2, 0.02000, 0.10000, 0.1500, 40, 2],
+  [16, 1, 0.02500, 0.12000, 0.2000, 45, 2],
+  [17, 5, 0.02000, 0.11000, 0.1500, 35, 2],
+  [15, 16, 0.03000, 0.12000, 0.1000, 25, 2],
+  [18, 3, 0.03000, 0.12000, 0.0, 40, 0],
+  [18, 9, 0.04000, 0.14000, 0.0, 35, 0],
+  [19, 8, 0.03000, 0.10000, 0.0, 30, 0],
+  [20, 6, 0.05000, 0.12000, 0.0, 40, 0],
+  [20, 5, 0.06000, 0.15000, 0.0, 35, 0],
 ];
 
 // Üretim teknolojileri. capex: milyon TL/MW, fuel: TL/MWh, co2: t/MWh

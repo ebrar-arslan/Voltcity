@@ -456,7 +456,7 @@ export function runRound(players, opts = {}) {
     const sFrom = Math.hypot(a.pij, a.qij), sTo = Math.hypot(a.pji, a.qji);
     const P = ac.converged ? (a.pij - a.pji) / 2 : base.flows[l];
     return {
-      from: L[0], to: L[1], trafo: !!L[6], limit: limits[l], dcFlow: base.flows[l],
+      from: L[0], to: L[1], trafo: L[6] === 1, cable: L[6] === 2, limit: limits[l], dcFlow: base.flows[l],
       P, Pij: a.pij, Qij: a.qij, Pji: a.pji, Qji: a.qji, loss: a.loss, qloss: a.qloss,
       loading: Math.max(sFrom, sTo) / limits[l], dcLoading: Math.abs(base.flows[l]) / limits[l],
       binding: binding.some(b => b.line === l), shadow: binding.find(b => b.line === l)?.shadow || 0,

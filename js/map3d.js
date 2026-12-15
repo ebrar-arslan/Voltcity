@@ -3,28 +3,81 @@ import * as THREE from '../vendor/three.module.min.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 import { BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS } from './data.js';
 
-const SEA_X = -47;
-function nearestBus(x, z) {
+const LAND = BUSES.filter(b => b.region !== 'acik');
+const coastX = z => -32 + 2.5 * Math.sin(z * 0.09) + 1.5 * Math.cos(z * 0.23);
+function nearestBus(x, z, list = BUSES) {
   let best = null, bd = Infinity;
-  for (const b of BUSES) { const d = (b.x - x) ** 2 + (b.z - z) ** 2; if (d < bd) { bd = d; best = b; } }
+  for (const b of list) { const d = (b.x - x) ** 2 + (b.z - z) ** 2; if (d < bd) { bd = d; best = b; } }
   return best;
 }
+// ikinci en yakın bara ile mesafe farkı (bölge sınırı çizgisi için)
+function borderness(x, z) {
+  let d1 = Infinity, d2 = Infinity, r1 = null;
+  for (const b of LAND) { const d = Math.hypot(b.x - x, b.z - z); if (d < d1) { d2 = d1; d1 = d; r1 = b; } else if (d < d2) d2 = d; }
+  return { gap: d2 - d1, b: r1 };
+}
+const PEAKS = BUSES.filter(b => b.region === 'dag');
+const ISLANDS = BUSES.filter(b => b.region === 'acik' && b.id !== 16);
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hcache = new Map();
 export function heightAt(x, z) {
-  if (x < SEA_X) return -1.2;
-  const b = nearestBus(x, z);
-  let h = 0.25 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
-  // dağlar: doğu ve güneydoğu
-  const m = Math.max(0, (x - 12) / 40) * Math.max(0, 1 - Math.abs(z - 14) / 45);
-  h += m * (5 + 2.2 * Math.sin(x * 0.35 + z * 0.2) + 1.5 * Math.cos(z * 0.43));
-  if (b.region === 'ova') h *= 0.2;
-  // trafo çevresini düzle
-  for (const B of BUSES) { const d = Math.hypot(B.x - x, B.z - z); if (d < 9) h = h * (d / 9) + heightFlat(B) * (1 - d / 9); }
+  const key = Math.round(x * 4) + ',' + Math.round(z * 4);
+  const c = hcache.get(key); if (c !== undefined) return c;
+  const v = heightRaw(x, z); if (hcache.size < 200000) hcache.set(key, v); return v;
+}
+function baseHeight(x, z) {
+  const cx = coastX(z);
+  if (x < cx) {
+    // deniz tabanı + adalar
+    let h = -3 - 2 * sstep(cx, cx - 20, x);
+    for (const I of ISLANDS) { const d = Math.hypot(I.x - x, I.z - z); h = Math.max(h, 1.4 - (d / 7.5) ** 2 * 4.4); }
+    return h;
+  }
+  let h = 0.35 * Math.sin(x * 0.21) * Math.cos(z * 0.17) + 0.3;
+  h *= sstep(cx, cx + 6, x);
+  // dağ silsilesi ve zirveler
+  const ridge = sstep(36, 52, x) * (4 + 1.5 * Math.sin(z * 0.2));
+  h += ridge;
+  for (const P of PEAKS) { const d = Math.hypot(P.x - x, P.z - z); h += 12 * Math.exp(-(d * d) / (2 * 9.5 * 9.5)); }
+  const nb = nearestBus(x, z, LAND);
+  if (nb.region === 'ova') h = h * 0.25 + 0.2;
+  // trafo çevresini düzle (zirvelerde tepe düzlüğü)
+  for (const B of LAND) {
+    const d = Math.hypot(B.x - x, B.z - z);
+    if (d < 5) { const top = B.region === 'dag' ? peakTop(B) : 0.4; const w = sstep(5, 2.5, d); h = h * (1 - w) + top * w; }
+  }
   return h;
 }
-function heightFlat(B) {
-  const m = Math.max(0, (B.x - 12) / 40) * Math.max(0, 1 - Math.abs(B.z - 14) / 45);
-  return m * 5;
+function peakTop(B) {
+  let h = sstep(36, 52, B.x) * (4 + 1.5 * Math.sin(B.z * 0.2));
+  for (const P of PEAKS) { const d = Math.hypot(P.x - B.x, P.z - B.z); h += 12 * Math.exp(-(d * d) / (2 * 9.5 * 9.5)); }
+  return h;
 }
+// nehir: dağlardan denize; göl şehir ile dağlar arasında
+const RIVER_PTS = [[37, 33], [31, 34], [26, 35], [20, 38], [8, 36], [-4, 40], [-16, 44], [-28, 47], [-40, 50]];
+export const LAKE = { x: 27, z: 33, r: 5.5 };
+export const RIVER = (() => {
+  const out = [];
+  for (let i = 0; i < RIVER_PTS.length - 1; i++) {
+    const [ax, az] = RIVER_PTS[i], [bx, bz] = RIVER_PTS[i + 1], n = Math.ceil(Math.hypot(bx - ax, bz - az));
+    for (let k = 0; k < n; k++) { const t = k / n; out.push([ax + (bx - ax) * t, az + (bz - az) * t]); }
+  }
+  out.push(RIVER_PTS[RIVER_PTS.length - 1]);
+  let prev = Infinity;
+  return out.map(([x, z]) => { let y = Math.max(-0.2, baseHeight(x, z) - 0.35); y = Math.min(y, prev); prev = y; return { x, z, y }; });
+})();
+function heightRaw(x, z) {
+  let h = baseHeight(x, z);
+  if (x < coastX(z) - 1) return h;
+  let bd = Infinity, by = 0;
+  for (let i = 0; i < RIVER.length; i += 1) { const r = RIVER[i]; const d = (r.x - x) ** 2 + (r.z - z) ** 2; if (d < bd) { bd = d; by = r.y; } }
+  bd = Math.sqrt(bd);
+  if (bd < 3.4) h = Math.min(h, h * (1 - sstep(3.4, 1.4, bd)) + (by - 0.5) * sstep(3.4, 1.4, bd));
+  const ld = Math.hypot(LAKE.x - x, LAKE.z - z);
+  if (ld < LAKE.r + 2) h = Math.min(h, h * (1 - sstep(LAKE.r + 2, LAKE.r - 1, ld)) - 0.6 * sstep(LAKE.r + 2, LAKE.r - 1, ld));
+  return h;
+}
+export function groundY(x, z) { return Math.max(0, heightAt(x, z)); }
 
 function textSprite(text, { size = 34, color = '#fff', bg = 'rgba(15,20,30,.78)', scale = 1, border = null } = {}) {
   const c = document.createElement('canvas'); const ctx = c.getContext('2d');
@@ -55,116 +108,234 @@ function xSprite() {
 const mat = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
 
 export function loadingColor(x) {
-  // 0 yeşil -> 0.7 sarı -> 1 kırmızı
-  const c = new THREE.Color();
-  if (x < 0.7) c.setHSL(0.33 - 0.17 * (x / 0.7), 0.85, 0.5);
-  else c.setHSL(Math.max(0, 0.16 - 0.16 * ((x - 0.7) / 0.3)), 0.95, 0.5);
-  return c;
+  // 0 camgöbeği -> 0.7 sarı -> 1 kırmızı (yeşil zeminde net görünsün)
+  const c0 = new THREE.Color('#22d3ee'), c1 = new THREE.Color('#facc15'), c2 = new THREE.Color('#ef1f1f');
+  return x < 0.7 ? c0.lerp(c1, x / 0.7) : c1.lerp(c2, Math.min(1, (x - 0.7) / 0.3));
 }
 
 export function createMap(container, { onPick } = {}) {
+  let clouds = [];
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0b1220');
-  scene.fog = new THREE.Fog('#0b1220', 120, 220);
+  scene.background = new THREE.Color('#9fd0f0');
+  scene.fog = new THREE.Fog('#cfe6f5', 130, 300);
+  // gökyüzü kubbesi (gradyan) ve bulutlar
+  {
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 12), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color('#3f8fd8') }, mid: { value: new THREE.Color('#9fd0f0') }, bot: { value: new THREE.Color('#e3f1fb') } },
+      vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0.15 ? mix(mid, top, smoothstep(0.15, 0.7, h)) : mix(bot, mid, smoothstep(-0.05, 0.15, h)); gl_FragColor = vec4(c,1.0); }',
+    }));
+    scene.add(sky);
+    const cc = document.createElement('canvas'); cc.width = 256; cc.height = 128; const cx = cc.getContext('2d');
+    for (let i = 0; i < 14; i++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 22 + Math.random() * 26; const gr = cx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill(); }
+    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+    clouds = [];
+    for (let i = 0; i < 12; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+      const a = Math.random() * Math.PI * 2, r = 110 + Math.random() * 90;
+      sp.position.set(Math.cos(a) * r, 40 + Math.random() * 35, Math.sin(a) * r); sp.scale.set(70 + Math.random() * 50, 30 + Math.random() * 15, 1);
+      scene.add(sp); clouds.push(sp);
+    }
+  }
   const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 600);
-  camera.position.set(-6, 74, 74);
+  camera.position.set(-14, 66, 104);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(2, 0, 4); controls.enableDamping = true; controls.maxPolarAngle = 1.35; controls.minDistance = 20; controls.maxDistance = 190;
+  controls.target.set(-4, 0, 6); controls.enableDamping = true; controls.maxPolarAngle = 1.35; controls.minDistance = 20; controls.maxDistance = 190;
   controls.autoRotateSpeed = 0.4;
-  scene.add(new THREE.HemisphereLight('#cfe3ff', '#3a3020', 1.6));
-  const sun = new THREE.DirectionalLight('#fff1d6', 2.2); sun.position.set(-40, 80, 30); scene.add(sun);
+  scene.add(new THREE.HemisphereLight('#d8ecff', '#5a7a3a', 1.7));
+  const sun = new THREE.DirectionalLight('#ffe7b8', 2.6); sun.position.set(-60, 70, 50); scene.add(sun);
 
+  const partGeo = new THREE.SphereGeometry(0.42, 6, 4);
+  const dm = new THREE.Object3D();
   /* arazi */
-  const G = new THREE.PlaneGeometry(130, 130, 130, 130); G.rotateX(-Math.PI / 2);
+  const G = new THREE.PlaneGeometry(250, 200, 190, 150); G.rotateX(-Math.PI / 2); G.translate(-10, 0, 4);
   const pos = G.attributes.position, cols = new Float32Array(pos.count * 3);
-  const tmp = new THREE.Color();
+  const tmp = new THREE.Color(), rock = new THREE.Color('#9b968e'), snow = new THREE.Color('#f7f9fb'), sand = new THREE.Color('#ecd9a0'), dark = new THREE.Color('#2d3b1f');
+  const grassA = new THREE.Color('#6fb94a'), grassB = new THREE.Color('#9ccc4f');
+  const tint = { kiyi: '#c9d77a', sanayi: '#a89a7a', ova: '#e2c44c', sehir: '#a9c28a', dag: '#5e9e48' };
+  const regCol = Object.fromEntries(Object.entries(tint).map(([k, c]) => [k, new THREE.Color(c)]));
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z);
     pos.setY(i, h);
-    if (x < SEA_X) tmp.set('#1d4e7a');
-    else if (x < SEA_X + 2.5) tmp.set('#d8c79a');
+    if (x < coastX(z) - 0.5 && h < 0.3) { tmp.set('#2b7fb5').lerp(sand, Math.max(0, Math.min(1, (h + 1.6) / 1.9))); }
     else {
-      const b = nearestBus(x, z); tmp.set(REGIONS[b.region].color);
-      tmp.lerp(new THREE.Color('#1c2a1c'), 0.45);
-      if (b.region === 'dag' && h > 5) tmp.lerp(new THREE.Color('#e9eef2'), Math.min(1, (h - 5) / 3));
+      const { gap, b } = borderness(x, z);
+      const n = 0.5 + 0.5 * Math.sin(x * 0.37 + Math.cos(z * 0.29) * 2) * Math.cos(z * 0.31);
+      tmp.copy(grassA).lerp(grassB, n).lerp(regCol[b.region], 0.55);
+      if (x < coastX(z) + 2.5) tmp.lerp(sand, 0.75);
+      if (h > 5) { tmp.lerp(rock, 0.75 * sstep(4, 9, h)); tmp.lerp(snow, sstep(14.5, 16.5, h)); }
+      if (h < -0.2) tmp.lerp(new THREE.Color('#7a8a5a'), 0.6);
+      if (gap < 1.0) tmp.lerp(dark, 0.45 * (1 - gap / 1.0));
     }
     cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
   }
   G.setAttribute('color', new THREE.BufferAttribute(cols, 3)); G.computeVertexNormals();
-  const ground = new THREE.Mesh(G, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const ground = new THREE.Mesh(G, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   scene.add(ground);
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(40, 130), new THREE.MeshLambertMaterial({ color: '#2a6fa8', transparent: true, opacity: 0.85 }));
-  sea.rotation.x = -Math.PI / 2; sea.position.set(-65 + 2, -0.6, 0); scene.add(sea);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshPhongMaterial({ color: '#3aa3d9', transparent: true, opacity: 0.8, shininess: 120, specular: '#ffffff' }));
+  sea.rotation.x = -Math.PI / 2; sea.position.set(-200, -0.02, 4); scene.add(sea);
   // bölge etiketleri
-  const regionLabelPos = { kiyi: [-38, 22], sanayi: [2, -34], ova: [-18, 46], sehir: [6, 30], dag: [40, 40] };
+  const regionLabelPos = { acik: [-62, -12], kiyi: [-22, 34], sanayi: [8, -50], ova: [10, 58], sehir: [16, 32], dag: [50, 52] };
   for (const [k, [x, z]] of Object.entries(regionLabelPos)) {
-    const s = textSprite(REGIONS[k].name.toUpperCase(), { size: 40, color: REGIONS[k].color, bg: null, scale: 1.1 });
-    s.position.set(x, heightAt(x, z) + 2, z); s.material.opacity = 0.9; scene.add(s);
+    const s = textSprite(REGIONS[k].name.toUpperCase(), { size: 40, color: REGIONS[k].color, bg: 'rgba(5,9,18,.55)', scale: 0.9 });
+    s.position.set(x, groundY(x, z) + 3, z); scene.add(s);
   }
-  // şehir dokusu: binalar
-  const cityGrp = new THREE.Group(); scene.add(cityGrp);
-  const cityMat = mat('#9aa3b5');
+  const waterMat = new THREE.MeshPhongMaterial({ color: '#47b6e6', transparent: true, opacity: 0.88, shininess: 120, specular: '#ffffff', side: THREE.DoubleSide });
+  {
+    const W = 1.6, P = [], idx = [];
+    RIVER.forEach((r, i) => {
+      const a = RIVER[Math.max(0, i - 1)], b = RIVER[Math.min(RIVER.length - 1, i + 1)];
+      let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      const w = W * (0.8 + i / RIVER.length);
+      P.push(r.x - dz * w, r.y + 0.05, r.z + dx * w, r.x + dz * w, r.y + 0.05, r.z - dx * w);
+      if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+    });
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.setIndex(idx); rg.computeVertexNormals();
+    scene.add(new THREE.Mesh(rg, waterMat));
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r + 0.6, 32), waterMat); lake.rotation.x = -Math.PI / 2;
+    lake.position.set(LAKE.x, Math.min(heightAt(LAKE.x + LAKE.r + 2, LAKE.z), 0.25) - 0.15, LAKE.z); scene.add(lake);
+  }
+  // şelale: nehrin kaynağında, Yayla Tepesi yamacından dökülür
+  let fallTex = null;
+  {
+    const src = RIVER[0], topX = 40.5, topZ = 37.5, topY = heightAt(topX, topZ) + 0.4;
+    const c = document.createElement('canvas'); c.width = 32; c.height = 128; const x = c.getContext('2d');
+    for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.6})`; x.fillRect(Math.random() * 32, Math.random() * 128, 2 + Math.random() * 3, 10 + Math.random() * 30); }
+    fallTex = new THREE.CanvasTexture(c); fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping; fallTex.repeat.set(2, 1);
+    const fm = new THREE.MeshBasicMaterial({ map: fallTex, color: '#dff4ff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+    const h = topY - src.y, len = Math.hypot(topX - src.x, topZ - src.z);
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(2.6, Math.hypot(h, len)), fm);
+    fall.position.set((topX + src.x) / 2, (topY + src.y) / 2, (topZ + src.z) / 2);
+    fall.lookAt(new THREE.Vector3(fall.position.x + (topZ - src.z), fall.position.y, fall.position.z - (topX - src.x)));
+    fall.rotateX(-Math.atan2(len, h) * 0.15);
+    scene.add(fall);
+    const mist = new THREE.Mesh(new THREE.SphereGeometry(1.8, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false }));
+    mist.position.set(src.x, src.y + 0.6, src.z); mist.scale.y = 0.5; scene.add(mist);
+  }
+  // ağaçlar ve kayalar (InstancedMesh: tek çizim çağrısı)
+  {
+    const nearLine = (x, z) => LINES.some(([f, t]) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const vx = B.x - A.x, vz = B.z - A.z, L2 = vx * vx + vz * vz; let u = ((x - A.x) * vx + (z - A.z) * vz) / L2; u = Math.max(0, Math.min(1, u)); return Math.hypot(A.x + u * vx - x, A.z + u * vz - z) < 2.2; });
+    const nearRiver = (x, z) => RIVER.some(r => Math.hypot(r.x - x, r.z - z) < 2.6) || Math.hypot(LAKE.x - x, LAKE.z - z) < LAKE.r + 1.5;
+    const spots = [];
+    const tr = (() => { let s = 99; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+    for (let i = 0; i < 4000 && spots.length < 420; i++) {
+      const x = -30 + tr() * 92, z = -54 + tr() * 116;
+      if (x < coastX(z) + 3) continue;
+      const h = heightAt(x, z); if (h > 11 || h < 0.1) continue;
+      const reg = nearestBus(x, z, LAND).region;
+      if (reg === 'sehir' && tr() < 0.75) continue;
+      if (reg === 'sanayi' && tr() < 0.6) continue;
+      if (reg === 'ova' && tr() < 0.7) continue;
+      if (BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 11) || nearLine(x, z) || nearRiver(x, z)) continue;
+      spots.push([x, h, z, 0.7 + tr() * 0.8]);
+    }
+    const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.2, 0), new THREE.MeshLambertMaterial({ flatShading: true }), spots.length);
+    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.22, 1.2, 5), mat('#7a5230'), spots.length);
+    const greens = ['#3f8f3a', '#4fa83f', '#2f7a36', '#6bbf45', '#88c34a'].map(c => new THREE.Color(c));
+    spots.forEach(([x, y, z, k], i) => {
+      dm.position.set(x, y + 0.6 * k, z); dm.scale.setScalar(k); dm.rotation.set(0, 0, 0); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix);
+      dm.position.set(x, y + 1.9 * k, z); dm.scale.set(k, k * 1.15, k); dm.rotation.y = i; dm.updateMatrix(); crown.setMatrixAt(i, dm.matrix);
+      crown.setColorAt(i, greens[i % greens.length]);
+    });
+    scene.add(crown, trunk);
+    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: '#a8a29a', flatShading: true }), 90);
+    let ri = 0;
+    for (let i = 0; i < 1500 && ri < 90; i++) {
+      const x = 30 + tr() * 34, z = -40 + tr() * 96, h = heightAt(x, z);
+      if (h < 4 || BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 7) || nearLine(x, z)) continue;
+      dm.position.set(x, h, z); dm.scale.set(0.8 + tr() * 2, 0.6 + tr() * 1.4, 0.8 + tr() * 2); dm.rotation.set(tr(), tr() * 6, 0); dm.updateMatrix(); rocks.setMatrixAt(ri++, dm.matrix);
+    }
+    rocks.count = ri; scene.add(rocks); dm.rotation.set(0, 0, 0); dm.scale.set(1, 1, 1);
+  }
+  // şehir dokusu: binalar (tek InstancedMesh)
   const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-  for (let i = 0; i < 160; i++) {
-    const x = -20 + rnd() * 50, z = 4 + rnd() * 30;
-    const b = nearestBus(x, z); if (b.region !== 'sehir') continue;
-    if (BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 10)) continue;
-    const h = 0.8 + rnd() * 3.5;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, h, 1.2), cityMat); m.position.set(x, heightAt(x, z) + h / 2, z); cityGrp.add(m);
+  const bld = [];
+  for (let i = 0; i < 400 && bld.length < 140; i++) {
+    const x = -22 + rnd() * 60, z = 0 + rnd() * 40;
+    const b = nearestBus(x, z, LAND); if (b.region !== 'sehir') continue;
+    if (BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 9)) continue;
+    bld.push([x, z, 0.8 + rnd() * 3.8]);
   }
+  const city = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 1, 1.3), mat('#f1e7d6'), bld.length);
+  bld.forEach(([x, z, h], i) => { dm.position.set(x, heightAt(x, z) + h / 2, z); dm.scale.set(1, h, 1); dm.updateMatrix(); city.setMatrixAt(i, dm.matrix); });
+  scene.add(city);
+  // ova: tarla şeritleri
+  const fields = new THREE.InstancedMesh(new THREE.BoxGeometry(6, 0.05, 1.6), mat('#c79a1c'), 40);
+  let fi = 0;
+  for (let i = 0; i < 120 && fi < 40; i++) { const x = -10 + rnd() * 40, z = 40 + rnd() * 20; if (nearestBus(x, z, LAND).region !== 'ova' || BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 8)) continue; dm.position.set(x, heightAt(x, z) + 0.05, z); dm.scale.set(1, 1, 1); dm.rotation.y = 0.3; dm.updateMatrix(); fields.setMatrixAt(fi++, dm.matrix); }
+  fields.count = fi; scene.add(fields); dm.rotation.set(0, 0, 0);
 
   /* trafo merkezleri */
   const pickables = [];
+  const padMat = mat('#6b7280'), trMat = mat('#9ca3af'), insMat = mat('#e5e7eb'), legMat = mat('#475569'), deckMat = mat('#f59e0b');
+  const padGeo = new THREE.BoxGeometry(4.2, 0.3, 4.2), trGeo = new THREE.BoxGeometry(1.1, 1.4, 1.5), insGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.9, 6);
   const busObj = BUSES.map(b => {
-    const g = new THREE.Group(); const y = heightAt(b.x, b.z);
+    const g = new THREE.Group(); const sea = b.region === 'acik';
+    const y = sea ? 2.2 : heightAt(b.x, b.z);
     g.position.set(b.x, y, b.z);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 4.2), mat('#6b7280')); pad.position.y = 0.15; g.add(pad);
+    if (sea) {
+      // açık deniz trafo platformu: bacaklar + sarı güverte
+      for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 6, 6), legMat); lg.position.set(dx, -3, dz); g.add(lg); }
+      const deck = new THREE.Mesh(padGeo, deckMat); deck.position.y = 0.15; g.add(deck);
+    } else { const pad = new THREE.Mesh(padGeo, padMat); pad.position.y = 0.15; g.add(pad); }
     for (let k = 0; k < 2; k++) {
-      const t = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.4, 1.5), mat('#9ca3af')); t.position.set(-0.8 + k * 1.6, 1, 0); g.add(t);
-      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 6), mat('#e5e7eb')); ins.position.set(-0.8 + k * 1.6, 2.1, 0); g.add(ins);
+      const t = new THREE.Mesh(trGeo, trMat); t.position.set(-0.8 + k * 1.6, 1, 0); g.add(t);
+      const ins = new THREE.Mesh(insGeo, insMat); ins.position.set(-0.8 + k * 1.6, 2.1, 0); g.add(ins);
     }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.14, 6, 32), new THREE.MeshBasicMaterial({ color: REGIONS[b.region].color }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.16, 6, 32), new THREE.MeshBasicMaterial({ color: REGIONS[b.region].color }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.35; g.add(ring);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 5), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.5; g.add(hit);
     hit.userData = { kind: 'bus', id: b.id }; pickables.push(hit);
-    const label = textSprite(`B${b.id} ${b.name}`, { size: 30 }); label.position.set(0, 4.6, 0); g.add(label);
+    const label = textSprite(`B${b.id} ${b.name}`, { size: 30, border: REGIONS[b.region].color }); label.position.set(0, 5, 0); g.add(label);
     scene.add(g);
     return { g, y, label, ring, lmpLabel: null };
   });
+  const busTop = b => busObj[BUS_IDX[b.id]].y;
 
   /* hatlar */
-  const lineObj = LINES.map(([f, t, , , , , trafo], l) => {
+  const towers = { 0: [], 1: [] };
+  const lineObj = LINES.map(([f, t, , , , , kind], l) => {
     const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]];
     const pts = [];
-    const n = Math.max(2, Math.round(Math.hypot(B.x - A.x, B.z - A.z) / 6));
+    const cable = kind === 2;
+    const n = Math.max(2, Math.round(Math.hypot(B.x - A.x, B.z - A.z) / (cable ? 3 : 5)));
     for (let i = 0; i <= n; i++) {
       const s = i / n, x = A.x + (B.x - A.x) * s, z = A.z + (B.z - A.z) * s;
-      pts.push(new THREE.Vector3(x, heightAt(x, z) + 3.2, z));
+      let y;
+      if (cable) y = (i === 0 ? busTop(A) : i === n ? busTop(B) : 0.25);
+      else y = (i === 0 ? busTop(A) + 2.6 : i === n ? busTop(B) + 2.6 : groundY(x, z) + 3.2);
+      pts.push(new THREE.Vector3(x, y, z));
+      if (!cable && i > 0 && i < n) towers[kind].push([x, groundY(x, z), z]);
     }
-    // kuleler
     const grp = new THREE.Group(); scene.add(grp);
-    for (let i = 1; i < n; i++) {
-      const p = pts[i];
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, 3.2, 4), mat(trafo ? '#a78bfa' : '#cbd5e1'));
-      tw.position.set(p.x, p.y - 1.6, p.z); grp.add(tw);
-    }
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1);
-    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, n * 8, 0.07, 5), mat('#1f2937'));
+    const segs = Math.min(120, n * 6);
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, cable ? 0.14 : 0.07, 4), cable ? new THREE.MeshBasicMaterial({ color: '#22d3ee' }) : mat('#1f2937'));
     grp.add(wire);
     const flowMat = new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.0, depthWrite: false });
-    const flow = new THREE.Mesh(new THREE.TubeGeometry(curve, n * 8, 0.5, 8), flowMat);
+    const flow = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.5, 6), flowMat);
     grp.add(flow);
-    const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, n * 4, 1.3, 5), new THREE.MeshBasicMaterial({ visible: false }));
+    const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(60, n * 3), 1.4, 4), new THREE.MeshBasicMaterial({ visible: false }));
     hit.userData = { kind: 'line', id: l }; grp.add(hit); pickables.push(hit);
-    const parts = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
+    const parts = new THREE.InstancedMesh(partGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 40);
     parts.count = 0; parts.frustumCulled = false; grp.add(parts);
     const capLabel = textSprite(`${Math.round(LINES[l][5])} MW`, { size: 24, color: '#cbd5e1', bg: 'rgba(15,20,30,.55)', scale: 0.8 });
     const mid = curve.getPoint(0.5); capLabel.position.set(mid.x, mid.y + 1.6, mid.z); grp.add(capLabel);
-    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength() };
+    // parçacıklar için önceden örneklenmiş yol
+    const NS = 160, sp = curve.getSpacedPoints(NS), samples = new Float32Array((NS + 1) * 3);
+    sp.forEach((v, i) => { samples[i * 3] = v.x; samples[i * 3 + 1] = v.y; samples[i * 3 + 2] = v.z; });
+    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength(), samples, NS, segs };
   });
+  for (const k of [0, 1]) {
+    const arr = towers[k];
+    const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 3.2, 4), mat(k ? '#a78bfa' : '#cbd5e1'), arr.length);
+    arr.forEach(([x, y, z], i) => { dm.position.set(x, y + 1.6, z); dm.scale.set(1, 1, 1); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
+    scene.add(im);
+  }
 
   /* oyuncu tesisleri */
   const playerObj = new Map();
@@ -179,6 +350,7 @@ export function createMap(container, { onPick } = {}) {
         const hub = new THREE.Group(); hub.position.set(0, 6, 0.3); g.add(hub);
         for (let k = 0; k < 3; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3, 0.08), mat('#ffffff')); bl.position.y = 1.5; const arm = new THREE.Group(); arm.rotation.z = k * 2.094; arm.add(bl); hub.add(arm); }
         anim.rotor = hub;
+        if (BUSES[BUS_IDX[c.bus]]?.region === 'acik') { const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.2, 8), mat('#facc15')); tp.position.y = 0.3; g.add(tp); }
       } else if (t === 'gunes') {
         for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
           const pn = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.9), mat('#1e3a8a', { emissive: '#0b1a40' }));
@@ -213,6 +385,7 @@ export function createMap(container, { onPick } = {}) {
   const feederGrp = new THREE.Group(); scene.add(feederGrp);
   const smokeGrp = new THREE.Group(); scene.add(smokeGrp);
   const smokes = [];
+  const puffGeo = new THREE.SphereGeometry(0.4, 6, 4);
 
   function setPlayers(players) {
     const seen = new Set();
@@ -233,9 +406,9 @@ export function createMap(container, { onPick } = {}) {
         const ang = (k / ringN) * Math.PI * 2 + ring * 0.45 + B.id;
         const r = 7 + ring * 4.2;
         const x = B.x + Math.cos(ang) * r, z = B.z + Math.sin(ang) * r;
-        o.g.position.set(x, heightAt(x, z), z);
+        const gy = B.region === 'acik' ? 0 : heightAt(x, z); o.g.position.set(x, gy, z);
         o.g.rotation.y = -ang;
-        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, heightAt(x, z) + 0.8, z), new THREE.Vector3(B.x, heightAt(B.x, B.z) + 1.2, B.z)]);
+        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, gy + 0.8, z), new THREE.Vector3(B.x, busTop(B) + 1.2, B.z)]);
         feederGrp.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: p.role === 'uretici' ? '#4ade80' : '#f87171', transparent: true, opacity: 0.7 })));
         o.out = !!p.out;
         if (p.out && !o.collapsed) collapse(o, false);
@@ -275,8 +448,8 @@ export function createMap(container, { onPick } = {}) {
       L.flow.scale.set(1, 1, 1);
       L.flowMat.color.copy(loadingColor(Math.min(1, r.loading)));
       L.flowMat.opacity = mw > 0.3 ? 0.35 : 0;
-      L.flow.geometry.dispose(); L.flow.geometry = new THREE.TubeGeometry(L.curve, 40, radius, 8);
-      const count = mw < 0.3 ? 0 : Math.max(4, Math.min(48, Math.round(mw / 1.5)));
+      L.flow.geometry.dispose(); L.flow.geometry = new THREE.TubeGeometry(L.curve, L.segs, radius, 6);
+      const count = mw < 0.3 ? 0 : Math.max(4, Math.min(40, Math.round(mw / 1.8)));
       L.parts.count = count; L.ts = Array.from({ length: count }, (_, i) => i / count);
       L.speed = 6 + Math.min(14, mw / 4);
       L.pcolor = loadingColor(Math.min(1, r.loading));
@@ -325,13 +498,13 @@ export function createMap(container, { onPick } = {}) {
   function select(u) {
     selRing.visible = false; if (highlight) { highlight.flowMat.opacity = highlight._op; highlight = null; }
     if (!u) return;
-    if (u.kind === 'bus') { const B = BUSES[BUS_IDX[u.id]]; selRing.position.set(B.x, heightAt(B.x, B.z) + 0.4, B.z); selRing.scale.setScalar(1); selRing.visible = true; }
+    if (u.kind === 'bus') { const B = BUSES[BUS_IDX[u.id]]; selRing.position.set(B.x, busTop(B) + 0.4, B.z); selRing.scale.setScalar(1); selRing.visible = true; }
     if (u.kind === 'player') { const o = playerObj.get(u.id); if (o) { selRing.position.copy(o.g.position).add(new THREE.Vector3(0, 0.3, 0)); selRing.scale.setScalar(0.7); selRing.visible = true; } }
     if (u.kind === 'line') { const L = lineObj[u.id]; highlight = L; L._op = L.flowMat.opacity; L.flowMat.opacity = 0.75; }
   }
   function focus(kind, id) {
     let p = null;
-    if (kind === 'bus') { const B = BUSES[BUS_IDX[id]]; p = new THREE.Vector3(B.x, 0, B.z); }
+    if (kind === 'bus') { const B = BUSES[BUS_IDX[id]]; p = new THREE.Vector3(B.x, busTop(B), B.z); }
     if (kind === 'line') p = lineObj[id].curve.getPoint(0.5);
     if (kind === 'player') { const o = playerObj.get(id); if (o) p = o.g.position.clone(); }
     if (p) { focusTarget = p; select({ kind, id }); }
@@ -346,11 +519,15 @@ export function createMap(container, { onPick } = {}) {
     const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
     if (focusTarget) { controls.target.lerp(focusTarget, 0.08); if (controls.target.distanceTo(focusTarget) < 0.2) focusTarget = null; }
     controls.update();
+    if (fallTex) fallTex.offset.y = (fallTex.offset.y + dt * 1.2) % 1;
+    clouds.forEach((c, i) => { c.position.x += dt * (0.6 + (i % 3) * 0.2); if (c.position.x > 220) c.position.x = -220; });
     lineObj.forEach(L => {
       if (L.parts.count) {
         for (let i = 0; i < L.parts.count; i++) {
           L.ts[i] = (L.ts[i] + (L.speed * dt / L.len) * L.dir + 1) % 1;
-          const p = L.curve.getPoint(L.ts[i]); dummy.position.copy(p); dummy.updateMatrix(); L.parts.setMatrixAt(i, dummy.matrix);
+          const f = L.ts[i] * L.NS, k = Math.min(L.NS - 1, f | 0), w = f - k, S = L.samples, j = k * 3;
+          dummy.position.set(S[j] + (S[j + 3] - S[j]) * w, S[j + 1] + (S[j + 4] - S[j + 1]) * w, S[j + 2] + (S[j + 5] - S[j + 2]) * w);
+          dummy.updateMatrix(); L.parts.setMatrixAt(i, dummy.matrix);
         }
         L.parts.instanceMatrix.needsUpdate = true;
       }
@@ -363,8 +540,8 @@ export function createMap(container, { onPick } = {}) {
     smokeT += dt;
     for (const [, o] of playerObj) {
       if (o.anim.rotor) o.anim.rotor.rotation.z -= dt * (0.6 + 4 * (o.output || 0));
-      if (o.anim.smoke && (o.output || 0) > 0.05 && smokeT > 0.25) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 5), new THREE.MeshBasicMaterial({ color: o.anim.smoke.color, transparent: true, opacity: 0.6 }));
+      if (o.anim.smoke && (o.output || 0) > 0.05 && smokeT > 0.25 && smokes.length < 140) {
+        const s = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: o.anim.smoke.color, transparent: true, opacity: 0.6, depthWrite: false }));
         const wp = new THREE.Vector3(o.anim.smoke.x, o.anim.smoke.y, 0); o.g.localToWorld(wp); s.position.copy(wp);
         s.userData.v = new THREE.Vector3(0.6, 1.4, 0.2); s.userData.life = 2.5; smokeGrp.add(s); smokes.push(s);
       }
@@ -380,7 +557,7 @@ export function createMap(container, { onPick } = {}) {
       const s = smokes[i]; s.userData.life -= dt;
       s.position.addScaledVector(s.userData.v, dt); s.scale.multiplyScalar(1 + dt * 0.6);
       s.material.opacity = Math.max(0, s.userData.life / 2.5) * 0.6;
-      if (s.userData.life <= 0) { smokeGrp.remove(s); s.geometry.dispose(); s.material.dispose(); smokes.splice(i, 1); }
+      if (s.userData.life <= 0) { smokeGrp.remove(s); if (s.geometry !== puffGeo) s.geometry.dispose(); s.material.dispose(); smokes.splice(i, 1); }
     }
     renderer.render(scene, camera);
     requestAnimationFrame(frame);

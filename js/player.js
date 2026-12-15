@@ -1,7 +1,7 @@
 // Telefon (oyuncu) ekranı
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, allowedAt } from './data.js';
 import {
   $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -118,8 +118,10 @@ export function startPlayer(room, brokerParam, testTag) {
       <div class="card"><h3>Özet</h3><div id="calc"></div></div>
       <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
     $('#screen').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
-      if (prod) { me.draft = { ...(me.draft || {}), tech: b.dataset.type }; if (TECHS[b.dataset.type].only && me.draft.bus && BUSES[BUS_IDX[me.draft.bus]].region !== TECHS[b.dataset.type].only) me.draft.bus = null; }
+      if (prod) me.draft = { ...(me.draft || {}), tech: b.dataset.type };
       else me.draft = { ...(me.draft || {}), sector: b.dataset.type };
+      if (me.draft.bus && !allowedAt(p.role, b.dataset.type, me.draft.bus)) me.draft.bus = null;
+      $('#mini').innerHTML = miniMap(me.draft.bus); bindMini(p, locked);
       $('#screen').querySelectorAll('[data-type]').forEach(x => x.classList.toggle('on', x === b));
       fillDefaults(p); changed(p);
     });
@@ -140,16 +142,26 @@ export function startPlayer(room, brokerParam, testTag) {
   function complete(p) { const d = me.draft; return d && d.bus && (p.role === 'uretici' ? d.tech : d.sector) && d.mw; }
   function miniMap(sel) {
     const sc = st?.scale || 1;
-    const busCounts = {}; st?.players?.forEach(p => { if (p.cfg?.bus && !p.out) busCounts[p.cfg.bus] = (busCounts[p.cfg.bus] || 0) + 1; });
-    const ls = LINES.map(([f, t, , , , cap, tr], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${tr ? 'tr' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap">${Math.round(cap * sc)}</text>`; }).join('');
-    const bs = BUSES.map(b => `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''}" transform="translate(${b.x},${b.z})"><circle r="9" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`).join('');
-    return `<svg viewBox="-56 -52 108 104" class="minimap"><rect x="-56" y="-52" width="9" height="104" fill="#1d4e7a"/>${ls}${bs}</svg>`;
+    const p = myP(); const d = me.draft || {};
+    const busCounts = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out) busCounts[q.cfg.bus] = (busCounts[q.cfg.bus] || 0) + 1; });
+    const coast = []; for (let z = -56; z <= 62; z += 4) coast.push(`${(-32 + 2.5 * Math.sin(z * 0.09) + 1.5 * Math.cos(z * 0.23)).toFixed(1)},${z}`);
+    const sea = `<polygon points="-80,-56 ${coast.join(' ')} -80,62" fill="#1d5f93"/>`;
+    const river = `<polyline points="37,33 31,34 26,35 20,38 8,36 -4,40 -16,44 -28,47 -40,50" fill="none" stroke="#47b6e6" stroke-width="2.2" stroke-linecap="round"/><circle cx="27" cy="33" r="5" fill="#47b6e6"/>`;
+    const peaks = BUSES.filter(b => b.region === 'dag').map(b => `<path d="M${b.x - 9},${b.z + 6} L${b.x},${b.z - 8} L${b.x + 9},${b.z + 6}Z" fill="#6b6f63" opacity=".55"/>`).join('');
+    const ls = LINES.map(([f, t, , , , cap, kind], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${kind === 1 ? 'tr' : kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap">${Math.round(cap * sc)}</text>`; }).join('');
+    const bs = BUSES.map(b => {
+      const kind = p?.role === 'uretici' ? d.tech : d.sector;
+      const ok = st?.phase !== 'setup' || !p || !kind || allowedAt(p.role, kind, b.id);
+      return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}" stroke="#0b1220" stroke-width=".6"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`;
+    }).join('');
+    return `<svg viewBox="-74 -54 140 118" class="minimap"><rect x="-80" y="-56" width="160" height="120" fill="#4d8a3c"/>${sea}${river}${peaks}${ls}${bs}</svg>`;
   }
   function bindMini(p, locked) {
     $('#mini').querySelectorAll('[data-bus]').forEach(g => g.onclick = () => {
       if (locked) return;
       const id = Number(g.dataset.bus);
-      if (p.role === 'uretici' && me.draft?.tech && TECHS[me.draft.tech].only && BUSES[BUS_IDX[id]].region !== TECHS[me.draft.tech].only) { toast(`${TECHS[me.draft.tech].name} sadece ${REGIONS[TECHS[me.draft.tech].only].name} bölgesinde kurulabilir`); return; }
+      const kind = p.role === 'uretici' ? me.draft?.tech : me.draft?.sector;
+      if (kind && !allowedAt(p.role, kind, id)) { toast(p.role === 'fabrika' ? 'Denizin ortasına fabrika kurulamaz' : `${TECHS[kind].name} bu bölgede kurulamaz (açık denizde sadece rüzgâr, hidro sadece dağ tepesinde)`); return; }
       me.draft = { ...(me.draft || {}), bus: id };
       $('#mini').innerHTML = miniMap(id); bindMini(p, locked);
       fillDefaults(p); changed(p);
@@ -275,5 +287,6 @@ export function startPlayer(room, brokerParam, testTag) {
   }
   function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3200); }
 
+  window.__ee303inject = d => { st = d; onState(); }; // test/prova kancası
   boot();
 }
