@@ -144,7 +144,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   let okPending = false;
   function fillDefaults(p) {
     const d = me.draft; const prod = p.role === 'uretici';
-    if (prod) d.mw ??= 40; else d.mw ??= 30;
+    if (prod) d.mw ??= 40; else d.mw ??= 20;
     renderSliders(p);
   }
   function complete(p) { const d = me.draft; return d && d.bus && (p.role === 'uretici' ? d.tech : d.sector) && d.mw; }
@@ -156,7 +156,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const sea = `<polygon points="-80,-56 ${coast.join(' ')} -80,62" fill="#1d5f93"/>`;
     const river = `<polyline points="37,33 31,34 26,35 20,38 8,36 -4,40 -16,44 -28,47 -40,50" fill="none" stroke="#47b6e6" stroke-width="2.2" stroke-linecap="round"/><circle cx="27" cy="33" r="5" fill="#47b6e6"/>`;
     const peaks = BUSES.filter(b => b.region === 'dag').map(b => `<path d="M${b.x - 9},${b.z + 6} L${b.x},${b.z - 8} L${b.x + 9},${b.z + 6}Z" fill="#6b6f63" opacity=".55"/>`).join('');
-    const ls = LINES.map(([f, t, , , , cap, kind], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${kind === 1 ? 'tr' : kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap">${Math.round(cap * sc)}</text>`; }).join('');
+    const ls = LINES.map(([f, t, , , , cap, kind], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; const anyB = Object.keys(busCounts).length > 0; const on = !anyB || (busCounts[f] && busCounts[t]); return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${on ? '' : 'off'} ${kind === 1 ? 'tr' : kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap ${on ? '' : 'off'}">${Math.round(cap * sc)}</text>`; }).join('');
     const bs = BUSES.map(b => {
       const kind = p?.role === 'uretici' ? d.tech : d.sector;
       const ok = st?.phase !== 'setup' || !p || !kind || allowedAt(p.role, kind, b.id);

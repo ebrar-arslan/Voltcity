@@ -6,7 +6,6 @@ import {
 } from './data.js';
 
 const N = BUSES.length;
-const BG_SCALE = 0.3;
 
 /* ------------------------------------------------------------------ LP --- */
 // min c·x  s.t.  A x <= b,  0 <= x <= ub.  İki fazlı simpleks, Bland kuralı.
@@ -84,24 +83,50 @@ export function solveLP(c, A, b, ub) {
 /* ------------------------------------------------------------- Ağ -------- */
 function networkScale(totalDemand) { return Math.max(0.35, totalDemand / 320); }
 
-// PTDF (hat x bara), referans bara 1 (indeks 0)
-function buildPTDF() {
-  const B = Array.from({ length: N }, () => new Float64Array(N));
-  for (const [f, t, , x] of LINES) {
-    const i = BUS_IDX[f], j = BUS_IDX[t], y = 1 / x;
-    B[i][i] += y; B[j][j] += y; B[i][j] -= y; B[j][i] -= y;
+// Aktif topoloji: sadece oyuncuların seçtiği baralar ve iki ucu da aktif hatlar.
+// Her ada (bağlı bileşen) kendi referans barasıyla ayrı dengelenir.
+function topology(activeBus) {
+  const act = LINES.map(([f, t]) => activeBus[BUS_IDX[f]] && activeBus[BUS_IDX[t]]);
+  const comp = new Int32Array(N).fill(-1), comps = [];
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!activeBus[s0] || comp[s0] >= 0) continue;
+    const id = comps.length, list = [s0]; comp[s0] = id;
+    for (let q = 0; q < list.length; q++) {
+      const u = list[q];
+      LINES.forEach(([f, t], l) => {
+        if (!act[l]) return;
+        const i = BUS_IDX[f], j = BUS_IDX[t];
+        const v = i === u ? j : j === u ? i : -1;
+        if (v >= 0 && comp[v] < 0) { comp[v] = id; list.push(v); }
+      });
+    }
+    comps.push(list);
   }
-  const n = N - 1;
-  const Br = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => B[i + 1][j + 1]));
-  const Xr = invert(Br);
+  // B matrisi; her adanın ilk barası ve pasif baralar referans (topraklı)
+  const isRef = new Array(N).fill(true);
+  comps.forEach(c => c.slice(1).forEach(n => { isRef[n] = false; }));
+  const idx = [], pos = new Int32Array(N).fill(-1);
+  for (let n = 0; n < N; n++) if (!isRef[n]) { pos[n] = idx.length; idx.push(n); }
   const X = Array.from({ length: N }, () => new Float64Array(N));
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) X[i + 1][j + 1] = Xr[i][j];
-  return LINES.map(([f, t, , x]) => {
-    const i = BUS_IDX[f], j = BUS_IDX[t];
+  if (idx.length) {
+    const Br = Array.from({ length: idx.length }, () => new Array(idx.length).fill(0));
+    LINES.forEach(([f, t, , x], l) => {
+      if (!act[l]) return;
+      const i = pos[BUS_IDX[f]], j = pos[BUS_IDX[t]], y = 1 / x;
+      if (i >= 0) Br[i][i] += y; if (j >= 0) Br[j][j] += y;
+      if (i >= 0 && j >= 0) { Br[i][j] -= y; Br[j][i] -= y; }
+    });
+    const Xr = invert(Br);
+    idx.forEach((n, a) => idx.forEach((m, b) => { X[n][m] = Xr[a][b]; }));
+  }
+  const ptdf = LINES.map(([f, t, , x], l) => {
     const row = new Float64Array(N);
+    if (!act[l]) return row;
+    const i = BUS_IDX[f], j = BUS_IDX[t];
     for (let k = 0; k < N; k++) row[k] = (X[i][k] - X[j][k]) / x;
     return row;
   });
+  return { act, comp, comps, ptdf };
 }
 function invert(M) {
   const n = M.length, A = M.map((r, i) => [...r, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
@@ -126,26 +151,29 @@ function solveLinear(A, b) {
   for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; }
   return x;
 }
-const PTDF = buildPTDF();
 
 /* ------------------------------------------------------- DC-OPF ---------- */
 // units: gens [{bus, pmax, cost}], flex [{bus, pmax, bid}], firm[N], limits[L]
-function dcopf(gens, flex, firm, limits, opts = {}) {
+function dcopf(topo, gens, flex, firm, limits, opts = {}) {
+  const PTDF = topo.ptdf;
   const shedBus = []; for (let n = 0; n < N; n++) if (firm[n] > 1e-9) shedBus.push(n);
   const nv = gens.length + flex.length + shedBus.length;
   const c = new Float64Array(nv), ub = new Float64Array(nv), busOf = new Int32Array(nv), sign = new Float64Array(nv);
   let k = 0;
   gens.forEach((g, i) => { c[k] = g.cost + i * 1e-6; ub[k] = g.pmax; busOf[k] = BUS_IDX[g.bus]; sign[k] = 1; k++; });
   flex.forEach((f, i) => { c[k] = -f.bid - i * 1e-6; ub[k] = f.pmax; busOf[k] = BUS_IDX[f.bus]; sign[k] = -1; k++; });
-  shedBus.forEach(n => { c[k] = VOLL; ub[k] = firm[n]; busOf[k] = n; sign[k] = 1; k++; });
+  shedBus.forEach(n => { c[k] = PRICE_CAP; ub[k] = firm[n]; busOf[k] = n; sign[k] = 1; k++; });
   const A = [], b = [];
-  const totFirm = firm.reduce((s, v) => s + v, 0);
-  // denge (eşitlik = iki eşitsizlik)
-  const bal = new Float64Array(nv); for (let j = 0; j < nv; j++) bal[j] = sign[j];
-  A.push(bal); b.push(totFirm);
-  A.push(bal.map(v => -v)); b.push(-totFirm);
+  // her ada için denge (eşitlik = iki eşitsizlik)
+  topo.comps.forEach((cb, ci) => {
+    let tot = 0; cb.forEach(n => { tot += firm[n]; });
+    const bal = new Float64Array(nv); for (let j = 0; j < nv; j++) if (topo.comp[busOf[j]] === ci) bal[j] = sign[j];
+    A.push(bal); b.push(tot);
+    A.push(bal.map(v => -v)); b.push(-tot);
+  });
   if (!opts.noLimits) {
     PTDF.forEach((row, l) => {
+      if (!topo.act[l]) return;
       const r = new Float64Array(nv); for (let j = 0; j < nv; j++) r[j] = row[busOf[j]] * sign[j];
       let base = 0; for (let n = 0; n < N; n++) base += row[n] * firm[n];
       A.push(r); b.push(limits[l] + base);
@@ -167,11 +195,12 @@ function dcopf(gens, flex, firm, limits, opts = {}) {
 }
 
 /* --------------------------------------------------------- AC PF --------- */
-function acpf(Pgen, Pload, Qload, isPV, S) {
+function acpf(topo, slacks, Pgen, Pload, Qload, isPV, S) {
   // Ybus (ölçeklenmiş: empedans / S)
   const G = Array.from({ length: N }, () => new Float64Array(N));
   const Bm = Array.from({ length: N }, () => new Float64Array(N));
-  const lineY = LINES.map(([f, t, R, X, B]) => {
+  const lineY = LINES.map(([f, t, R, X, B], l) => {
+    if (!topo.act[l]) return null;
     const r = R / S, x = X / S, d = r * r + x * x;
     const g = r / d, bb = -x / d, bsh = (B * S) / 2;
     const i = BUS_IDX[f], j = BUS_IDX[t];
@@ -179,13 +208,16 @@ function acpf(Pgen, Pload, Qload, isPV, S) {
     Bm[i][i] += bb + bsh; Bm[j][j] += bb + bsh; Bm[i][j] -= bb; Bm[j][i] -= bb;
     return { i, j, g, b: bb, bsh };
   });
-  Bm[BUS_IDX[9]][BUS_IDX[9]] += 0.19 * S; // şönt kapasitör
+  if (topo.comp[BUS_IDX[9]] >= 0) Bm[BUS_IDX[9]][BUS_IDX[9]] += 0.19 * S; // şönt kapasitör
   const V = new Float64Array(N).fill(1), th = new Float64Array(N);
-  V[0] = 1.05; for (let n = 1; n < N; n++) if (isPV[n]) V[n] = 1.03;
+  const isSlack = new Array(N).fill(false);
+  for (let n = 0; n < N; n++) if (topo.comp[n] < 0) isSlack[n] = true;
+  slacks.forEach(n => { isSlack[n] = true; V[n] = 1.05; });
+  for (let n = 0; n < N; n++) if (!isSlack[n] && isPV[n]) V[n] = 1.03;
   const Psp = Pgen.map((p, n) => (p - Pload[n]) / BASE_MVA);
   const Qsp = Qload.map(q => -q / BASE_MVA);
   const pvq = [], pq = [];
-  for (let n = 1; n < N; n++) { pvq.push(n); if (!isPV[n]) pq.push(n); }
+  for (let n = 0; n < N; n++) { if (isSlack[n]) continue; pvq.push(n); if (!isPV[n]) pq.push(n); }
   let converged = false, iter = 0, mis = 0;
   const calc = () => {
     const P = new Float64Array(N), Q = new Float64Array(N);
@@ -201,7 +233,7 @@ function acpf(Pgen, Pload, Qload, isPV, S) {
     const { P, Q } = calc();
     const dP = pvq.map(i => Psp[i] - P[i]), dQ = pq.map(i => Qsp[i] - Q[i]);
     const F = [...dP, ...dQ];
-    mis = Math.max(...F.map(Math.abs));
+    mis = F.length ? Math.max(...F.map(Math.abs)) : 0;
     if (mis < 1e-6) { converged = true; break; }
     const nA = pvq.length, nV = pq.length, J = Array.from({ length: nA + nV }, () => new Array(nA + nV).fill(0));
     for (let a = 0; a < nA; a++) {
@@ -236,7 +268,9 @@ function acpf(Pgen, Pload, Qload, isPV, S) {
     pq.forEach((i, a) => { V[i] += dx[nA + a]; if (V[i] < 0.3) V[i] = 0.3; });
   }
   const { P, Q } = calc();
-  const lines = lineY.map(({ i, j, g, b, bsh }) => {
+  const lines = lineY.map((Y) => {
+    if (!Y) return { pij: 0, qij: 0, pji: 0, qji: 0, loss: 0, qloss: 0 };
+    const { i, j, g, b, bsh } = Y;
     const flow = (a, c) => {
       const d = th[a] - th[c];
       const p = V[a] * V[a] * g - V[a] * V[c] * (g * Math.cos(d) + b * Math.sin(d));
@@ -284,8 +318,7 @@ function traceFlows(PG, PL, lineFlows) {
 
 /* ------------------------------------------------- Tur hesabı ----------- */
 export function previewScale(players) {
-  const bg = BUSES.reduce((a, b) => a + b.load[0] * BG_SCALE, 0);
-  const d = bg + players.filter(p => p.role === 'fabrika' && p.cfg).reduce((a, p) => a + p.cfg.mw, 0);
+  const d = players.filter(p => p.role === 'fabrika' && p.cfg).reduce((a, p) => a + p.cfg.mw, 0);
   return networkScale(d);
 }
 export function capexOf(cfg) {
@@ -301,11 +334,12 @@ export function maxProducerMW(tech, bus) {
 export function runRound(players, opts = {}) {
   const prods = players.filter(p => p.role === 'uretici');
   const facts = players.filter(p => p.role === 'fabrika');
-  const bg = BUSES.map(b => b.load[0] * BG_SCALE), bgQ = BUSES.map(b => b.load[1] * BG_SCALE);
-  const totalDemand = bg.reduce((a, v) => a + v, 0) + facts.reduce((a, p) => a + p.cfg.mw, 0);
+  const totalDemand = facts.reduce((a, p) => a + p.cfg.mw, 0);
   const S = networkScale(totalDemand);
   const limits = LINES.map(l => l[5] * S);
-  const importCap = 0.55 * totalDemand;
+  const activeBus = new Array(N).fill(false);
+  players.forEach(p => { if (p.cfg) activeBus[BUS_IDX[p.cfg.bus]] = true; });
+  const topo = topology(activeBus);
 
   const gens = prods.map(p => {
     const reg = BUSES[BUS_IDX[p.cfg.bus]].region;
@@ -313,8 +347,7 @@ export function runRound(players, opts = {}) {
     const mw = Math.min(p.cfg.mw, maxProducerMW(p.cfg.tech, p.cfg.bus));
     return { bus: p.cfg.bus, pmax: mw * cf, cost: techMC(p.cfg.tech), mc: techMC(p.cfg.tech), mw, cf, id: p.id };
   });
-  gens.push({ bus: 1, pmax: importCap, cost: PRICE_CAP, mc: PRICE_CAP, id: '__import' });
-  const firm = bg.slice();
+  const firm = new Array(N).fill(0);
   const flex = [];
   facts.forEach(p => {
     const s = SECTORS[p.cfg.sector];
@@ -322,13 +355,14 @@ export function runRound(players, opts = {}) {
     if (s.firm < 1) flex.push({ bus: p.cfg.bus, pmax: p.cfg.mw * (1 - s.firm), bid: s.value, value: s.value, id: p.id });
   });
 
-  const base = dcopf(gens, flex, firm, limits);
+  const base = dcopf(topo, gens, flex, firm, limits);
   if (!base) return { error: 'Optimizasyon çözülemedi' };
 
   // LMP: her baraya 1 MW ek yük
   const lmp = BUSES.map((_, n) => {
+    if (!activeBus[n]) return null;
     const fp = firm.slice(); fp[n] += 1;
-    const r = dcopf(gens, flex, fp, limits);
+    const r = dcopf(topo, gens, flex, fp, limits);
     return r ? Math.round(r.obj - base.obj) : null;
   });
   // darboğaz: bağlayıcı hatlar ve gölge fiyat
@@ -336,18 +370,18 @@ export function runRound(players, opts = {}) {
   base.flows.forEach((fl, l) => {
     if (Math.abs(fl) >= limits[l] - 1e-4) {
       const lp = limits.slice(); lp[l] += 1;
-      const r = dcopf(gens, flex, firm, lp);
+      const r = dcopf(topo, gens, flex, firm, lp);
       binding.push({ line: l, shadow: r ? Math.round(base.obj - r.obj) : 0 });
     }
   });
   binding.sort((a, b) => b.shadow - a.shadow);
-  const free = dcopf(gens, flex, firm, limits, { noLimits: true });
+  const free = dcopf(topo, gens, flex, firm, limits, { noLimits: true });
   const congestionCost = free ? Math.max(0, (base.obj - free.obj) * HOURS) : 0;
 
   // Merkezi optimum (dürüst teklifler): fiyat yerine gerçek marjinal maliyet ve katma değer
   const gensTrue = gens.map(g => ({ ...g, cost: g.mc }));
   const flexTrue = flex.map(f => ({ ...f, bid: f.value }));
-  const opt = dcopf(gensTrue, flexTrue, firm, limits);
+  const opt = dcopf(topo, gensTrue, flexTrue, firm, limits);
   const welfareOf = (r) => {
     if (!r) return 0;
     let w = 0;
@@ -363,11 +397,8 @@ export function runRound(players, opts = {}) {
 
   // bara toplamları
   const Pgen = new Array(N).fill(0), Pload = new Array(N).fill(0), Qload = new Array(N).fill(0);
-  gens.forEach((g, i) => { if (g.id !== '__import') Pgen[BUS_IDX[g.bus]] += base.g[i]; });
-  const importMW = base.g[gens.length - 1];
-  Pgen[0] += importMW;
+  gens.forEach((g, i) => { Pgen[BUS_IDX[g.bus]] += base.g[i]; });
   const served = {};
-  for (let n = 0; n < N; n++) { Pload[n] = bg[n] * (1 - (firm[n] > 0 ? base.shed[n] / firm[n] : 0)); Qload[n] = bgQ[n] * (Pload[n] / (bg[n] || 1)); }
   facts.forEach(p => {
     const s = SECTORS[p.cfg.sector], n = BUS_IDX[p.cfg.bus];
     const shedFrac = firm[n] > 0 ? base.shed[n] / firm[n] : 0;
@@ -379,18 +410,29 @@ export function runRound(players, opts = {}) {
   });
   // inverter tabanlı (rüzgâr/güneş) santraller birim güç faktörüyle çalışır; senkron santraller gerilim ayarlar
   const syncAt = new Array(N).fill(0);
-  gens.forEach((g, i) => { if (g.id !== '__import' && !['ruzgar', 'gunes'].includes(prods.find(p => p.id === g.id).cfg.tech)) syncAt[BUS_IDX[g.bus]] += base.g[i]; });
-  const isPV = syncAt.map((p, n) => n > 0 && p > 0.5);
-  const ac = acpf(Pgen, Pload, Qload, isPV, S);
-  const Pslack = ac.Pinj[0] + Pload[0];
-  Pgen[0] = Pslack; // kayıplar dahil
+  gens.forEach((g, i) => { if (!['ruzgar', 'gunes'].includes(prods.find(p => p.id === g.id).cfg.tech)) syncAt[BUS_IDX[g.bus]] += base.g[i]; });
+  // tüm santraller gerilim ayarlar (modern evirgeçler de reaktif güç verir)
+  const isPV = Pgen.map(p => p > 0.5);
+  // her adada salınım barası: en çok senkron (yoksa toplam) üretimi olan bara
+  const slacks = topo.comps.map(cb => cb.reduce((best, n) => {
+    const k = syncAt[n] * 1e3 + Pgen[n], kb = syncAt[best] * 1e3 + Pgen[best];
+    return k > kb ? n : best;
+  }, cb[0]));
+  let ac = acpf(topo, slacks, Pgen, Pload, Qload, isPV, S);
+  if (!ac.converged) {
+    // yakınsamazsa: DC sonuçlarıyla devam et (gerilim 1 pu varsayımı)
+    ac = { converged: false, iter: ac.iter, V: new Array(N).fill(1), theta: new Array(N).fill(0),
+      Pinj: Pgen.map((g, n) => g - Pload[n]), Qinj: Qload.map(q => -q),
+      lines: base.flows.map(f => ({ pij: f, qij: 0, pji: -f, qji: 0, loss: 0, qloss: 0 })) };
+  }
+  slacks.forEach(n => { if (Pgen[n] > 1e-6 || Pload[n] > 1e-6) Pgen[n] = Math.max(0, ac.Pinj[n] + Pload[n]); }); // kayıplar dahil
   const avgFlows = ac.converged ? ac.lines.map(L => (L.pij - L.pji) / 2) : base.flows;
   const trace = traceFlows(Pgen, Pload, avgFlows);
 
   // oyuncu sonuçları
   const results = {};
   const prodGenAtBus = new Array(N).fill(0);
-  gens.forEach((g, i) => { if (g.id !== '__import') prodGenAtBus[BUS_IDX[g.bus]] += base.g[i]; });
+  gens.forEach((g, i) => { prodGenAtBus[BUS_IDX[g.bus]] += base.g[i]; });
   prods.forEach(p => {
     const i = gens.findIndex(g => g.id === p.id), g = gens[i], P = base.g[i];
     const n = BUS_IDX[g.bus], price = lmp[n] ?? 0;
@@ -398,8 +440,7 @@ export function runRound(players, opts = {}) {
     const fixed = capexOf({ ...p.cfg, mw: g.mw }) * 1e6 * CRF_DAY;
     // akış izleme: üretimin hangi fabrikalara gittiği
     const share = prodGenAtBus[n] > 1e-6 ? P / prodGenAtBus[n] : 0;
-    // slack barasında ithalat da üretime dahil
-    const busGenTotal = n === 0 ? Pgen[0] : Pgen[n];
+    const busGenTotal = Pgen[n];
     const sh = busGenTotal > 1e-6 ? P / busGenTotal : 0;
     const to = [];
     facts.forEach(f => {
@@ -425,8 +466,6 @@ export function runRound(players, opts = {}) {
       const r = results[q.id]; const busGen = Pgen[gn];
       if (busGen > 1e-6) { const v = trace[gn][n] * (r.P / busGen) * loadShare; if (v > 0.05) from.push({ id: q.id, mw: v }); }
     });
-    const imp = trace[0][n] * (importMW / (Pgen[0] || 1)) * loadShare;
-    if (imp > 0.05) from.push({ id: '__import', mw: imp });
     from.sort((a, b) => b.mw - a.mw);
     results[p.id] = {
       role: 'fabrika', served: mw, req: p.cfg.mw, ratio: mw / p.cfg.mw, lmp: price, bill, value,
@@ -458,20 +497,23 @@ export function runRound(players, opts = {}) {
     const sFrom = Math.hypot(a.pij, a.qij), sTo = Math.hypot(a.pji, a.qji);
     const P = ac.converged ? (a.pij - a.pji) / 2 : base.flows[l];
     return {
-      from: L[0], to: L[1], trafo: L[6] === 1, cable: L[6] === 2, limit: limits[l], dcFlow: base.flows[l],
+      from: L[0], to: L[1], active: topo.act[l], trafo: L[6] === 1, cable: L[6] === 2, limit: limits[l], dcFlow: base.flows[l],
       P, Pij: a.pij, Qij: a.qij, Pji: a.pji, Qji: a.qji, loss: a.loss, qloss: a.qloss,
-      loading: Math.max(sFrom, sTo) / limits[l], dcLoading: Math.abs(base.flows[l]) / limits[l],
+      loading: topo.act[l] ? Math.max(sFrom, sTo) / limits[l] : 0, dcLoading: Math.abs(base.flows[l]) / limits[l],
       binding: binding.some(b => b.line === l), shadow: binding.find(b => b.line === l)?.shadow || 0,
     };
   });
   const buses = BUSES.map((B, n) => ({
-    id: B.id, V: ac.V[n], theta: ac.theta[n], P: ac.Pinj[n], Q: ac.Qinj[n],
-    Pgen: Pgen[n], Pload: Pload[n], Qload: Qload[n], bg: bg[n], lmp: lmp[n], shed: base.shed[n],
+    id: B.id, active: activeBus[n], island: topo.comp[n], V: ac.V[n], theta: ac.theta[n], P: ac.Pinj[n], Q: ac.Qinj[n],
+    Pgen: Pgen[n], Pload: Pload[n], Qload: Qload[n], lmp: lmp[n], shed: base.shed[n],
     Qgen: ac.Qinj[n] + Qload[n],
   }));
   const totalLoss = ac.lines.reduce((s, l) => s + l.loss, 0);
+  const unserved = facts.reduce((a, p) => a + Math.max(0, p.cfg.mw - served[p.id]), 0);
+  const islands = topo.comps.length;
+  const activeLines = topo.act.filter(Boolean).length;
   return {
-    S, totalDemand, importMW, importCap, importSlack: Pslack, totalLoss, converged: ac.converged, iter: ac.iter,
+    S, totalDemand, unserved, islands, activeLines, totalLoss, converged: ac.converged, iter: ac.iter,
     lmp, binding, congestionCost, welfare: wAct, welfareOpt: wOpt,
     poa: wAct > 0 && wOpt > 0 ? wOpt / wAct : null, welfareLoss: Math.max(0, wOpt - wAct), optCost,
     lines, buses, results, trace,

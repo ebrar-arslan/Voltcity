@@ -85,9 +85,9 @@ export function startHost({ solo = false } = {}) {
     };
     if (res && S.phase !== 'setup') {
       out.sys = {
-        lmp: res.lmp, binding: res.binding, cong: res.congestionCost, loss: res.totalLoss, S: res.S, imp: res.importMW,
+        lmp: res.lmp, binding: res.binding, cong: res.congestionCost, loss: res.totalLoss, S: res.S, uns: res.unserved,
         wl: res.welfareLoss, optCost: res.optCost,
-        lines: res.lines.map(l => ({ P: l.P, loading: l.loading, limit: l.limit, binding: l.binding })),
+        lines: res.lines.map(l => ({ P: l.P, loading: l.loading, limit: l.limit, binding: l.binding, active: l.active })),
       };
       out.res = {};
       for (const [id, r] of Object.entries(res.results)) {
@@ -316,27 +316,28 @@ export function startHost({ solo = false } = {}) {
     }
     if (!res) return `<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>${tab === 'bottleneck' ? regionLegend() : ''}`;
     if (tab === 'bottleneck') {
-      const maxL = Math.max(...res.lmp);
-      const lmpRows = BUSES.map((b, n) => ({ b, v: res.lmp[n] })).sort((a, b) => b.v - a.v);
+      const lm = res.lmp.filter(v => v != null);
+      const maxL = Math.max(1, ...lm);
+      const lmpRows = BUSES.map((b, n) => ({ b, v: res.lmp[n] })).filter(x => x.v != null).sort((a, b) => b.v - a.v);
       const bind = res.binding.map(b => {
         const L = LINES[b.line], lr = res.lines[b.line];
         const fromB = lr.P >= 0 ? L[0] : L[1], toB = lr.P >= 0 ? L[1] : L[0];
-        return `<li data-pick="line:${b.line}"><b>${esc(lineName(b.line))}</b><small>Gölge fiyat <b>${tl(b.shadow)} TL/MWh</b> · ${f1(Math.abs(lr.P))}/${f1(lr.limit)} MW</small>
-          <small class="why">Akış ${esc(busName(fromB))} → ${esc(busName(toB))} yönünde. Hat dolu olduğu için fiyat ${tl(res.lmp[BUS_IDX[fromB]])} TL'den ${tl(res.lmp[BUS_IDX[toB]])} TL'ye çıkıyor.</small></li>`;
+        return `<li data-pick="line:${b.line}"><b>${esc(lineName(b.line))}</b><small>Gölge fiyat <b>${tl(Math.max(0, b.shadow))} TL/MWh</b> · ${f1(Math.abs(lr.P))}/${f1(lr.limit)} MW</small>
+          <small class="why">Akış ${esc(busName(fromB))} → ${esc(busName(toB))} yönünde. ${res.lmp[BUS_IDX[toB]] - res.lmp[BUS_IDX[fromB]] >= 1 ? `Hat dolu olduğu için fiyat ${tl(res.lmp[BUS_IDX[fromB]])} TL'den ${tl(res.lmp[BUS_IDX[toB]])} TL'ye çıkıyor.` : 'Hat dolu; iki uçta da enerji yetmediği için fiyat tavanda.'}</small></li>`;
       }).join('');
       return `
         <div class="kpis">
           <div><span>Darboğaz maliyeti</span><b>${mtl(res.congestionCost)}</b><small>günlük refah kaybı</small></div>
           <div><span>Hat kayıpları</span><b>${f1(res.totalLoss)} MW</b><small>AC güç akışı</small></div>
-          <div><span>Ulusal şebekeden ithalat</span><b>${f1(res.importSlack)} MW</b><small>${tl(PRICE_CAP)} TL/MWh</small></div>
-          <div><span>Ortalama bara fiyatı</span><b>${tl(res.lmp.reduce((a, v) => a + v, 0) / res.lmp.length)} TL</b><small>en düşük ${tl(Math.min(...res.lmp))} · en yüksek ${tl(Math.max(...res.lmp))}</small></div>
+          <div><span>Karşılanamayan talep</span><b>${f1(res.unserved)} MW</b><small>${res.islands > 1 ? `şebeke ${res.islands} adaya bölündü` : 'tek parça şebeke'}</small></div>
+          <div><span>Ortalama bara fiyatı</span><b>${tl(lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length))} TL</b><small>en düşük ${tl(Math.min(...lm))} · en yüksek ${tl(Math.max(...lm))}</small></div>
         </div>
         <h3>🚧 Bağlayıcı hatlar (darboğaz)</h3>
         <ul class="blist">${bind || '<li class="empty">Bağlayıcı hat yok: şebeke rahat.</li>'}</ul>
         <h3>📍 Baralara göre fiyat (LMP, TL/MWh)</h3>
         <div class="bars">${lmpRows.map(({ b, v }) => `<div class="bar" data-pick="bus:${b.id}"><span>B${b.id} ${esc(b.name)}</span><i style="width:${Math.max(2, 100 * v / maxL)}%;background:${REGIONS[b.region].color}"></i><b>${tl(v)}</b></div>`).join('')}</div>
         <h3>📈 En yüklü hatlar (AC)</h3>
-        <div class="bars">${res.lines.map((l, i) => ({ l, i })).sort((a, b) => b.l.loading - a.l.loading).slice(0, 6).map(({ l, i }) => `<div class="bar" data-pick="line:${i}"><span>${l.from}–${l.to}${l.trafo ? ' (trafo)' : l.cable ? ' (kablo)' : ''}</span><i style="width:${Math.min(100, 100 * l.loading)}%;background:${l.loading > 0.98 ? '#ef4444' : l.loading > 0.7 ? '#eab308' : '#22c55e'}"></i><b>${pct(l.loading)}</b></div>`).join('')}</div>
+        <div class="bars">${res.lines.map((l, i) => ({ l, i })).filter(x => x.l.active).sort((a, b) => b.l.loading - a.l.loading).slice(0, 6).map(({ l, i }) => `<div class="bar" data-pick="line:${i}"><span>${l.from}–${l.to}${l.trafo ? ' (trafo)' : l.cable ? ' (kablo)' : ''}</span><i style="width:${Math.min(100, 100 * l.loading)}%;background:${l.loading > 0.98 ? '#ef4444' : l.loading > 0.7 ? '#eab308' : '#22c55e'}"></i><b>${pct(l.loading)}</b></div>`).join('')}</div>
         <p class="muted small">Newton-Raphson ${res.converged ? `${res.iter} iterasyonda yakınsadı` : 'yakınsamadı (DC sonuçları gösteriliyor)'} · şebeke ölçeği ×${f1(res.S)}</p>`;
     }
     if (tab === 'flows') {
@@ -369,7 +370,6 @@ export function startHost({ solo = false } = {}) {
     const mx = Math.max(1, ...prods.map(x => x.avail), ...facts.map(x => x.p.cfg.mw));
     const totAvail = prods.reduce((a, x) => a + x.avail, 0), totGen = showRes ? prods.reduce((a, x) => a + (x.r?.P || 0), 0) : null;
     const totDem = facts.reduce((a, x) => a + x.p.cfg.mw, 0), totSrv = showRes ? facts.reduce((a, x) => a + (x.r?.served || 0), 0) : null;
-    const cityLoad = BUSES.reduce((a, b) => a + b.load[0] * 0.3, 0);
     const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
         <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} ${esc(TECHS[p.cfg.tech].name)} · B${p.cfg.bus}</small></div>
         <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
@@ -382,8 +382,8 @@ export function startHost({ solo = false } = {}) {
     $('#strip').innerHTML = `
       <div class="sh"><b>Piyasa şeridi</b><small>${showRes ? 'Sonuç: MW ve TL/MWh' : 'Canlı seçimler'}${waiting ? ` · ${waiting} kişi seçiyor` : ''}</small></div>
       <div class="tot">
-        <div><span>Arz</span><b>${showRes ? f1(totGen + res.importSlack) : f1(totAvail)} MW</b><small>${showRes ? `oyuncular ${f1(totGen)} + ithalat ${f1(res.importSlack)}` : 'kullanılabilir kapasite'}</small></div>
-        <div><span>Talep</span><b>${showRes ? f1(totSrv + cityLoad) : f1(totDem + cityLoad)} MW</b><small>fabrikalar ${showRes ? f1(totSrv) : f1(totDem)} + şehir ${f1(cityLoad)}</small></div>
+        <div><span>Arz</span><b>${showRes ? f1(totGen) : f1(totAvail)} MW</b><small>${showRes ? `kapasite ${f1(totAvail)} MW` : 'kullanılabilir kapasite'}</small></div>
+        <div><span>Talep</span><b>${showRes ? f1(totSrv) : f1(totDem)} MW</b><small>${showRes ? `istenen ${f1(totDem)} MW` : 'fabrikaların istediği'}</small></div>
       </div>
       <h4>⚡ Üretim <small>${showRes ? 'üretim MW ve bara fiyatı (TL/MWh)' : 'maliyet sırasıyla (liyakat sırası)'}</small></h4>
       <ul class="sl">${prods.map(prodRow).join('') || '<li class="empty">—</li>'}</ul>
@@ -448,9 +448,9 @@ export function startHost({ solo = false } = {}) {
     const log = $('#clog'); if (!log) return;
     const lines = [
       `> Ekonomik dağıtım (DC-OPF, simpleks)… ${res.binding.length} bağlayıcı hat`,
-      `> LMP: ${BUSES.length} bara için marjinal fiyat hesaplandı`,
+      `> LMP: ${res.lmp.filter(v => v != null).length} bara için marjinal fiyat hesaplandı`,
       `> Newton-Raphson AC güç akışı… ${res.converged ? `${res.iter} iterasyonda yakınsadı ✓` : 'yakınsamadı ✗'}`,
-      `> Toplam kayıp: ${f1(res.totalLoss)} MW · ithalat: ${f1(res.importSlack)} MW`,
+      `> Aktif şebeke: ${res.buses.filter(b => b.active).length} bara, ${res.activeLines} hat, ${res.islands} ada · kayıp ${f1(res.totalLoss)} MW`,
       `> Akış izleme (orantılı paylaşım)… tamam`,
       `> Toplam süre: ${f1(dt)} ms`,
     ];
@@ -479,9 +479,9 @@ export function startHost({ solo = false } = {}) {
         v && ['Üretim P / Q', `${f1(v.Pgen)} MW / ${f1(v.Qgen)} MVAr`],
         v && ['Tüketim P / Q', `${f1(v.Pload)} MW / ${f1(v.Qload)} MVAr`],
         v && ['Net enjeksiyon', `${f1(v.P)} MW / ${f1(v.Q)} MVAr`],
-        v && ['Bara fiyatı (LMP)', `<b>${tl(v.lmp)} TL/MWh</b>`],
+        v && v.active && ['Bara fiyatı (LMP)', `<b>${tl(v.lmp)} TL/MWh</b>`],
         v && v.shed > 0.01 && ['Kesilen yük', `${f1(v.shed)} MW`, 'bad'],
-        ['Şehir yükü (sabit)', `${f1(B.load[0] * 0.3)} MW`],
+        v && !v.active && ['Durum', 'Kullanılmıyor (burada oyuncu yok)'],
         ['Rüzgâr / güneş KF', `${pct(REGIONS[B.region].wind)} / ${pct(REGIONS[B.region].solar)}`],
         ['Bağlı tesisler', here.map(p => esc(p.name)).join(', ') || '—'],
       ]);
@@ -492,6 +492,7 @@ export function startHost({ solo = false } = {}) {
         ['Kapasite', `${f1(r ? r.limit : L[5])} MW`],
         r && [`P / Q (${L[0]}→${L[1]})`, `${f1(r.Pij)} MW / ${f1(r.Qij)} MVAr`],
         r && [`P / Q (${L[1]}→${L[0]})`, `${f1(r.Pji)} MW / ${f1(r.Qji)} MVAr`],
+        r && !r.active && ['Durum', 'Kullanılmıyor: iki ucunda da oyuncu yok'],
         r && ['Kayıp', `${f3(r.loss)} MW · ${f3(r.qloss)} MVAr`],
         r && ['Yüklenme', `<b>${pct(r.loading)}</b>`, r.loading > 0.98 ? 'bad' : ''],
         r && r.binding && ['Darboğaz', `Bağlayıcı · gölge fiyat <b>${tl(r.shadow)} TL/MWh</b>`, 'bad'],

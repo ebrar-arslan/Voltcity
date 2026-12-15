@@ -25,7 +25,8 @@ export function rows(pairs) {
 export function tipsFor(p, r, res) {
   const tips = [];
   if (!r || !res) return tips;
-  const avg = res.lmp.reduce((a, v) => a + v, 0) / res.lmp.length;
+  const lm = res.lmp.filter(v => v != null);
+  const avg = lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length);
   const n = BUS_IDX[p.cfg.bus];
   const behindBinding = res.binding.some(b => [LINES[b.line][0], LINES[b.line][1]].includes(p.cfg.bus) || false);
   if (p.role === 'uretici') {

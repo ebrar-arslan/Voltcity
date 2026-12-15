@@ -18,6 +18,6 @@ export function botConfig(role, r = Math.random, prev) {
   }
   const sector = prev?.sector || pick(Object.keys(SECTORS), r);
   const bus = prev?.bus || pick(BUSES.filter(b => allowedAt('fabrika', sector, b.id) && (b.region !== 'ova' || r() < .2)), r).id;
-  const mw = Math.round(10 + r() * 40);
+  const mw = Math.round(LIMITS.factoryMW[0] + r() * (LIMITS.factoryMW[1] - LIMITS.factoryMW[0]));
   return { sector, bus, mw };
 }

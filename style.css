@@ -197,3 +197,4 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 @keyframes drum{0%,85%{opacity:1}100%{opacity:0;height:0;margin:0}}
 .final .after{opacity:0;animation:podin .8s 5.6s forwards}
 .scorebox b.neg{color:#fca5a5}
+.minimap line.off{opacity:.15}.minimap text.cap.off{display:none}

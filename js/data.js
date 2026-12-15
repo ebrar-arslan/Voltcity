@@ -1,9 +1,9 @@
 // Statik oyun verisi: IEEE 14 baralı sistem, hayali şehir "Voltaşehir" üzerine yerleştirildi.
 export const BASE_MVA = 100;
-export const PRICE_CAP = 3400;      // TL/MWh, azami uzlaştırma fiyatı (ithalat fiyatı)
+export const PRICE_CAP = 3400;      // TL/MWh, tavan fiyat (enerji yetmezse uygulanır)
 export const VOLL = 8000;           // TL/MWh, zorunlu yük kesintisi maliyeti
 export const CARBON_TAX = 1000;     // TL/tCO2
-export const CRF_DAY = 0.05 / 365;  // yatırımın günlük sabit maliyete çevrilmesi
+export const CRF_DAY = 0.04 / 365;  // yatırımın günlük sabit maliyete çevrilmesi
 export const HOURS = 24;            // bir tur = temsili bir gün
 export const PRODUCER_BUDGET = 3000;   // milyon TL yatırım bütçesi
 export const FACTORY_BUDGET = 3.5;     // milyon TL / gün enerji bütçesi
@@ -117,7 +117,7 @@ export const SECTORS = {
 };
 
 export const LIMITS = {
-  producerMW: [20, 80], factoryMW: [10, 50],
+  producerMW: [20, 80], factoryMW: [10, 40],
   offer: [0, PRICE_CAP],        // üretici teklif fiyatı
   bid: [500, 6000],             // fabrikanın esnek yük için ödemeye razı olduğu fiyat
 };

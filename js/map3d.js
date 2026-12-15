@@ -318,7 +318,7 @@ export function createMap(container, { onPick } = {}) {
   const busTop = b => busObj[BUS_IDX[b.id]].y;
 
   /* hatlar */
-  const towers = { 0: [], 1: [] };
+  const towers = { 0: [], 1: [] }, towerOf = LINES.map(() => []);
   const lineObj = LINES.map(([f, t, , , , , kind], l) => {
     const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]];
     const pts = [];
@@ -330,7 +330,7 @@ export function createMap(container, { onPick } = {}) {
       if (cable) y = (i === 0 ? busTop(A) : i === n ? busTop(B) : 0.25);
       else y = (i === 0 ? busTop(A) + 2.6 : i === n ? busTop(B) + 2.6 : groundY(x, z) + 3.2);
       pts.push(new THREE.Vector3(x, y, z));
-      if (!cable && i > 0 && i < n) towers[kind].push([x, groundY(x, z), z]);
+      if (!cable && i > 0 && i < n) { towerOf[l].push([kind, towers[kind].length]); towers[kind].push([x, groundY(x, z), z]); }
     }
     const grp = new THREE.Group(); scene.add(grp);
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1);
@@ -349,13 +349,41 @@ export function createMap(container, { onPick } = {}) {
     // parçacıklar için önceden örneklenmiş yol
     const NS = 160, sp = curve.getSpacedPoints(NS), samples = new Float32Array((NS + 1) * 3);
     sp.forEach((v, i) => { samples[i * 3] = v.x; samples[i * 3 + 1] = v.y; samples[i * 3 + 2] = v.z; });
-    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength(), samples, NS, segs };
+    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength(), samples, NS, segs, active: true };
   });
+  const towerIM = {};
   for (const k of [0, 1]) {
     const arr = towers[k];
     const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 3.2, 4), mat(k ? '#a78bfa' : '#cbd5e1'), arr.length);
     arr.forEach(([x, y, z], i) => { dm.position.set(x, y + 1.6, z); dm.scale.set(1, 1, 1); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
-    scene.add(im);
+    scene.add(im); towerIM[k] = im;
+  }
+  // sadece oyuncuların seçtiği baralar arasındaki hatlar gösterilir (hiç seçim yoksa tüm şebeke)
+  function applyActive(activeBuses) {
+    const any = activeBuses.size > 0;
+    const dirty = new Set();
+    lineObj.forEach((L, l) => {
+      const on = !any || (activeBuses.has(LINES[l][0]) && activeBuses.has(LINES[l][1]));
+      if (on === L.active) return;
+      L.active = on; L.grp.visible = on;
+      towerOf[l].forEach(([k, i]) => {
+        const [x, y, z] = towers[k][i];
+        dm.position.set(x, y + 1.6, z); dm.scale.setScalar(on ? 1 : 0); dm.updateMatrix();
+        towerIM[k].setMatrixAt(i, dm.matrix); dirty.add(k);
+      });
+    });
+    dirty.forEach(k => { towerIM[k].instanceMatrix.needsUpdate = true; });
+    busObj.forEach((B, n) => {
+      const on = !any || activeBuses.has(BUSES[n].id);
+      B.g.traverse(m => { if (m.material && m.material.transparent !== undefined && m !== B.label && m.isMesh && m.material.visible !== false) { if (!m.userData.baseMat) m.userData.baseMat = m.material; m.material = on ? m.userData.baseMat : dimMat(m.userData.baseMat); } });
+      B.label.material.opacity = on ? 1 : 0.45;
+    });
+  }
+  const dimCache = new Map();
+  function dimMat(m) {
+    let d = dimCache.get(m);
+    if (!d) { d = m.clone(); d.transparent = true; d.opacity = 0.35; dimCache.set(m, d); }
+    return d;
   }
 
   /* oyuncu tesisleri */
@@ -412,6 +440,7 @@ export function createMap(container, { onPick } = {}) {
     const seen = new Set();
     const byBus = {};
     players.forEach(p => { if (p.cfg?.bus) (byBus[p.cfg.bus] ||= []).push(p); });
+    applyActive(new Set(Object.keys(byBus).map(Number)));
     while (feederGrp.children.length) { const c = feederGrp.children.pop(); c.geometry.dispose(); }
     for (const [bus, list] of Object.entries(byBus)) {
       const B = BUSES[BUS_IDX[bus]];
@@ -462,6 +491,7 @@ export function createMap(container, { onPick } = {}) {
     lineObj.forEach((L, l) => {
       if (!res) { L.flowMat.opacity = 0; L.parts.count = 0; L.binding = false; L.speed = 0; updateCap(L, l, null); return; }
       const r = res.lines[l];
+      if (r.active === false) { L.flowMat.opacity = 0; L.parts.count = 0; L.binding = false; L.speed = 0; return; }
       const mw = Math.abs(r.P);
       L.dir = r.P >= 0 ? 1 : -1;
       L.loading = r.loading; L.binding = r.binding || r.loading > 1.0;
@@ -482,6 +512,7 @@ export function createMap(container, { onPick } = {}) {
       if (B.lmpLabel) { B.g.remove(B.lmpLabel); B.lmpLabel = null; }
       if (!res) return;
       const v = res.buses[n];
+      if (v.lmp == null) return;
       const txt = `${fmtTL(v.lmp)} TL/MWh\n${v.V.toFixed(3)} pu`;
       B.lmpLabel = textSprite(txt, { size: 26, color: '#fde68a', bg: 'rgba(30,25,5,.85)', scale: 0.8 });
       B.lmpLabel.position.set(0, 8.6, 0); B.g.add(B.lmpLabel);
@@ -506,7 +537,7 @@ export function createMap(container, { onPick } = {}) {
     const r = renderer.domElement.getBoundingClientRect();
     mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(mouse, camera);
-    const hits = ray.intersectObjects(pickables, false);
+    const hits = ray.intersectObjects(pickables, false).filter(h => h.object.userData.kind !== 'line' || lineObj[h.object.userData.id].active);
     // öncelik: oyuncu > bara > hat
     const order = { player: 0, bus: 1, line: 2 };
     hits.sort((a, b) => order[a.object.userData.kind] - order[b.object.userData.kind] || a.distance - b.distance);
