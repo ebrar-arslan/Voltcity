@@ -206,3 +206,4 @@ table.kv tr.bad td{color:#fca5a5}table.kv tr.ok td{color:#86efac}
 details.more summary{cursor:pointer;font-weight:600;color:#cbd5e1}details.more[open] summary{margin-bottom:8px}
 .minimap line.bind{stroke-width:2.4px}
 .blist small.who{display:block;margin-top:4px;color:#e2e8f0}
+.minimap .bus.taken circle:nth-child(2){fill:#475569}

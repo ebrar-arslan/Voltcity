@@ -29,6 +29,7 @@ export function tipsFor(p, r, res) {
   const avg = lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length);
   const n = BUS_IDX[p.cfg.bus];
   const behindBinding = res.binding.some(b => [LINES[b.line][0], LINES[b.line][1]].includes(p.cfg.bus) || false);
+  if (r.lineFee > 0) tips.push(`Yakınında ${p.role === 'uretici' ? 'fabrika' : 'santral'} yok: enerji ${r.hops} hat öteden geliyor, bu yüzden MWh başına ${tl(r.lineFee)} TL hat ücreti ödedin.`);
   if (p.role === 'uretici') {
     if (r.isolated) tips.push(`Bölgen hiçbir fabrikaya bağlı değil. Hat sadece iki ucunda da oyuncu varsa çalışır; elektriğini satabileceğin kimse olmadığı için üretemedin.`);
     if (r.P < r.avail - 0.5 && r.mc > r.lmp) tips.push(`Maliyetin (${tl(r.mc)} TL/MWh) baradaki fiyatın (${tl(r.lmp)} TL) üzerinde kaldı, bu yüzden tam çalıştırılmadın. Daha ucuz bir teknoloji ya da daha pahalı bir bara dene.`);

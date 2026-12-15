@@ -2,7 +2,7 @@
 // Newton-Raphson AC güç akışı ve orantılı paylaşım (Bialek) ile akış izleme.
 import {
   BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, BASE_MVA, PRICE_CAP, VOLL,
-  HOURS, CRF_DAY, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
+  HOURS, CRF_DAY, lineFeeFor, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
 } from './data.js';
 
 const N = BUSES.length;
@@ -339,7 +339,26 @@ export function runRound(players, opts = {}) {
   const limits = LINES.map(l => l[5] * S);
   const activeBus = new Array(N).fill(false);
   players.forEach(p => { if (p.cfg) activeBus[BUS_IDX[p.cfg.bus]] = true; });
-  const topo = topology(activeBus);
+  // kopuk adaları en kısa yoldan (boş bölgeler üzerinden) bağla
+  let topo = topology(activeBus);
+  const transit = [];
+  for (let guard = 0; topo.comps.length > 1 && guard < N; guard++) {
+    const start = topo.comps[0], par = new Int32Array(N).fill(-2), q = [...start];
+    start.forEach(n => { par[n] = -1; });
+    let hit = -1;
+    for (let k = 0; k < q.length && hit < 0; k++) {
+      const u = q[k];
+      for (const [f, t] of LINES) {
+        const i = BUS_IDX[f], j = BUS_IDX[t], v = i === u ? j : j === u ? i : -1;
+        if (v < 0 || par[v] !== -2) continue;
+        par[v] = u; q.push(v);
+        if (activeBus[v] && topo.comp[v] !== 0) { hit = v; break; }
+      }
+    }
+    if (hit < 0) break;
+    for (let v = par[hit]; v >= 0 && par[v] !== -1; v = par[v]) { if (!activeBus[v]) { activeBus[v] = true; transit.push(BUSES[v].id); } }
+    topo = topology(activeBus);
+  }
 
   const gens = prods.map(p => {
     const reg = BUSES[BUS_IDX[p.cfg.bus]].region;
@@ -436,7 +455,8 @@ export function runRound(players, opts = {}) {
   prods.forEach(p => {
     const i = gens.findIndex(g => g.id === p.id), g = gens[i], P = base.g[i];
     const n = BUS_IDX[g.bus], price = lmp[n] ?? 0;
-    const revenue = P * price * HOURS, varCost = P * g.mc * HOURS;
+    const lf = lineFeeFor('uretici', p.cfg.bus, players, p.id);
+    const revenue = P * price * HOURS, varCost = P * g.mc * HOURS, netFee = P * lf.fee * HOURS;
     const fixed = capexOf({ ...p.cfg, mw: g.mw }) * 1e6 * CRF_DAY;
     // akış izleme: üretimin hangi fabrikalara gittiği
     const share = prodGenAtBus[n] > 1e-6 ? P / prodGenAtBus[n] : 0;
@@ -451,14 +471,16 @@ export function runRound(players, opts = {}) {
     results[p.id] = {
       isolated: !facts.some(f => topo.comp[BUS_IDX[f.cfg.bus]] === topo.comp[n]),
       role: 'uretici', P, avail: g.pmax, mw: g.mw, lmp: price, revenue, varCost, fixed,
-      profit: revenue - varCost - fixed, co2: P * TECHS[p.cfg.tech].co2 * HOURS,
+      hops: lf.hops, lineFee: lf.fee, netFee,
+      profit: revenue - varCost - fixed - netFee, co2: P * TECHS[p.cfg.tech].co2 * HOURS,
       util: g.pmax > 0 ? P / g.pmax : 0, cf: g.cf, mc: g.mc, offer: g.cost, to, share,
     };
   });
   facts.forEach(p => {
     const n = BUS_IDX[p.cfg.bus], s = SECTORS[p.cfg.sector], price = lmp[n] ?? 0;
     const mw = served[p.id];
-    const bill = mw * price * HOURS, value = mw * s.value * HOURS;
+    const lf = lineFeeFor('fabrika', p.cfg.bus, players, p.id);
+    const bill = mw * price * HOURS, value = mw * s.value * HOURS, netFee = mw * lf.fee * HOURS;
     const penalty = Math.max(0, p.cfg.mw - mw) * UNSERVED_PENALTY * HOURS;
     const from = [];
     const loadShare = Pload[n] > 1e-6 ? mw / Pload[n] : 0;
@@ -471,7 +493,8 @@ export function runRound(players, opts = {}) {
     results[p.id] = {
       isolated: !gens.some(g => topo.comp[BUS_IDX[g.bus]] === topo.comp[n] && g.pmax > 0.1),
       role: 'fabrika', served: mw, req: p.cfg.mw, ratio: mw / p.cfg.mw, lmp: price, bill, value,
-      profit: value - bill - penalty, penalty, budget: FACTORY_BUDGET * 1e6, from,
+      hops: lf.hops, lineFee: lf.fee, netFee,
+      profit: value - bill - penalty - netFee, penalty, budget: FACTORY_BUDGET * 1e6, from,
     };
   });
 
@@ -515,7 +538,7 @@ export function runRound(players, opts = {}) {
   const islands = topo.comps.length;
   const activeLines = topo.act.filter(Boolean).length;
   return {
-    S, totalDemand, unserved, islands, activeLines, totalLoss, converged: ac.converged, iter: ac.iter,
+    S, totalDemand, unserved, islands, activeLines, transit, totalLoss, converged: ac.converged, iter: ac.iter,
     lmp, binding, congestionCost, welfare: wAct, welfareOpt: wOpt,
     poa: wAct > 0 && wOpt > 0 ? wOpt / wAct : null, welfareLoss: Math.max(0, wOpt - wAct), optCost,
     lines, buses, results, trace,

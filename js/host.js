@@ -135,6 +135,8 @@ export function startHost({ solo = false } = {}) {
     const pr = frac < target ? 0.75 : 0.25;
     return Math.random() < pr ? 'uretici' : 'fabrika';
   }
+  // her bölgeye tek oyuncu: başkasının tuttuğu baralar
+  function takenBy(p) { return new Set(list().filter(q => q.id !== p.id && q.cfg?.bus && !q.out).map(q => q.cfg.bus)); }
   function validCfg(p, c) {
     if (!c || typeof c !== 'object') return null;
     const bus = Number(c.bus); if (!BUS_IDX.hasOwnProperty(bus)) return null;
@@ -145,6 +147,7 @@ export function startHost({ solo = false } = {}) {
       const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)) };
       // yer ilk turdan sonra sabit; teknoloji finalde sabit
       if (S.round >= 2 && prev) out.bus = prev.bus;
+      else if (takenBy(p).has(out.bus)) return null;
       if (S.round === 3 && prev) out.tech = prev.tech;
       if (!allowedAt('uretici', out.tech, out.bus)) { if (prev) out.tech = prev.tech; else return null; }
       out.mw = Math.min(out.mw, maxProducerMW(out.tech, out.bus));
@@ -153,6 +156,7 @@ export function startHost({ solo = false } = {}) {
     if (!SECTORS[c.sector]) return null;
     const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)) };
     if (S.round >= 2 && prev) out.bus = prev.bus;
+    else if (takenBy(p).has(out.bus)) return null;
     if (S.round === 3 && prev) out.sector = prev.sector;
     if (!allowedAt('fabrika', out.sector, out.bus)) { if (prev) out.sector = prev.sector; else return null; }
     return out;
@@ -166,7 +170,7 @@ export function startHost({ solo = false } = {}) {
       let nm = BOT_NAMES.find(x => !used.has('🤖 ' + x)) || ('Bot' + i);
       const p = { id, name: '🤖 ' + nm, role: assignRole(), cfg: null, ok: false, out: false, bot: true, cash: START_CASH, ledger: [] };
       S.players[id] = p; S.order.push(id);
-      if (S.phase === 'setup') { p.cfg = botConfig(p.role); p.ok = true; }
+      if (S.phase === 'setup') { p.cfg = botConfig(p.role, undefined, undefined, takenBy(p)); p.ok = true; }
     }
     renderAll(); publish();
   }
@@ -182,7 +186,7 @@ export function startHost({ solo = false } = {}) {
   }
   function botAdjust(p) {
     const prevR = S.hist[S.round - 1]?.[p.id];
-    if (!p.cfg) return botConfig(p.role);
+    if (!p.cfg) return botConfig(p.role, undefined, undefined, takenBy(p));
     const c = { ...p.cfg };
     if (S.round === 3) {
       if (p.role === 'uretici') { if (prevR?.warn?.length) c.mw = Math.max(20, c.mw - 10); }
@@ -196,7 +200,7 @@ export function startHost({ solo = false } = {}) {
   }
   async function compute() {
     const ps = active();
-    ps.forEach(p => { if (!p.cfg) { p.cfg = botConfig(p.role); p.auto = true; } p.ok = true; });
+    ps.forEach(p => { if (!p.cfg) { p.cfg = botConfig(p.role, undefined, undefined, takenBy(p)); p.auto = true; } p.ok = true; });
     if (!ps.length) { toast('Hesaplanacak oyuncu yok'); return; }
     S.phase = 'computing'; renderAll(); publish(true);
     showComputing();

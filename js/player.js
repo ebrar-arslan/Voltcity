@@ -1,7 +1,7 @@
 // Telefon (oyuncu) ekranı
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -61,7 +61,14 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     // tur değişince taslağı sunucudaki ayarla eşitle
     const key = viewKeyOf();
     if (key !== viewKey) { viewKey = key; if (p?.cfg) me.draft = { ...p.cfg }; saveMe(); render(); }
-    else updateLive();
+    else {
+      if (p && st.phase === 'setup' && st.round === 1 && me.draft?.bus && takenByOthers().has(me.draft.bus)) {
+        const q = st.players.find(x => x.cfg?.bus === me.draft.bus && x.id !== p.id);
+        toast(`${q?.name || 'Başka biri'} bu bölgeyi senden önce seçti, başka bir yer seç.`);
+        me.draft.bus = null; render(); return;
+      }
+      updateLive();
+    }
   }
   function viewKeyOf() {
     const p = myP();
@@ -161,15 +168,18 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const ls = LINES.map(([f, t, , , , cap, kind], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; const anyB = Object.keys(busCounts).length > 0; const on = !anyB || (busCounts[f] && busCounts[t]); return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${on ? '' : 'off'} ${kind === 1 ? 'tr' : kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap ${on ? '' : 'off'}">${Math.round(cap * sc)}</text>`; }).join('');
     const bs = BUSES.map(b => {
       const kind = p?.role === 'uretici' ? d.tech : d.sector;
-      const ok = st?.phase !== 'setup' || !p || !kind || allowedAt(p.role, kind, b.id);
-      return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}" stroke="#0b1220" stroke-width=".6"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`;
+      const taken = st?.phase === 'setup' && takenByOthers().has(b.id);
+      const ok = !taken && (st?.phase !== 'setup' || !p || !kind || allowedAt(p.role, kind, b.id));
+      return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'} ${taken ? 'taken' : ''}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}" stroke="#0b1220" stroke-width=".6"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`;
     }).join('');
     return `<svg viewBox="-74 -54 140 118" class="minimap"><rect x="-80" y="-56" width="160" height="120" fill="#4d8a3c"/>${sea}${river}${peaks}${ls}${bs}</svg>`;
   }
+  function takenByOthers() { const p = myP(); return new Set((st?.players || []).filter(q => q.id !== p?.id && q.cfg?.bus && !q.out).map(q => q.cfg.bus)); }
   function bindMini(p, locked) {
     $('#mini').querySelectorAll('[data-bus]').forEach(g => g.onclick = () => {
       if (locked) return;
       const id = Number(g.dataset.bus);
+      if (takenByOthers().has(id)) { const q = st.players.find(x => x.cfg?.bus === id && x.id !== p.id); toast(`Bu bölge dolu: ${q?.name || 'başka bir oyuncu'} seçti. Her bölgeye tek oyuncu.`); return; }
       const kind = p.role === 'uretici' ? me.draft?.tech : me.draft?.sector;
       if (kind && !allowedAt(p.role, kind, id)) { toast(p.role === 'fabrika' ? 'Denizin ortasına fabrika kurulamaz' : `${TECHS[kind].name} bu bölgede kurulamaz (açık denizde sadece rüzgâr, hidro sadece dağ tepesinde)`); return; }
       me.draft = { ...(me.draft || {}), bus: id };
@@ -182,16 +192,11 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const d = me.draft; const el = $('#businfo'); if (!el) return;
     if (!d?.bus) { el.innerHTML = '<p class="muted">Henüz yer seçmedin.</p>'; return; }
     const B = BUSES[BUS_IDX[d.bus]], R = REGIONS[B.region];
-    // bu baranın şu anki adası: seçilmiş baralar arasından hatla ulaşılabilenler
-    const act = new Set((st?.players || []).filter(q => q.cfg?.bus && !q.out && q.id !== p.id).map(q => q.cfg.bus)); act.add(d.bus);
-    const reach = new Set([d.bus]); let grow = true;
-    while (grow) { grow = false; LINES.forEach(([f, t]) => { if (act.has(f) && act.has(t) && reach.has(f) !== reach.has(t)) { reach.add(f); reach.add(t); grow = true; } }); }
-    const other = p.role === 'fabrika' ? 'uretici' : 'fabrika';
-    const cnt = (st?.players || []).filter(q => q.id !== p.id && q.role === other && q.cfg?.bus && !q.out && reach.has(q.cfg.bus)).length;
+    const lfee = lineFeeFor(p.role, d.bus, (st?.players || []).filter(q => q.cfg), p.id);
     const what = p.role === 'fabrika' ? 'santral' : 'fabrika';
-    const conn = cnt
-      ? `<p class="small ok">🔌 Şu an bu bölgeye hatla bağlı ${cnt} ${what} var.</p>`
-      : `<p class="small bad">⚠️ Şu an bu bölgeye hatla bağlı hiç ${what} yok. Hat sadece iki ucunda da oyuncu varsa çalışır; ${p.role === 'fabrika' ? 'kimse yakınına santral kurmazsa enerji alamazsın' : 'yakınında fabrika yoksa elektriğini satamazsın'}.</p>`;
+    const conn = lfee.hops == null ? `<p class="small muted">Henüz hiç ${what} seçilmedi. Yakınında ${what} olmazsa hat ücreti ödersin.</p>`
+      : lfee.hops <= 1 ? `<p class="small ok">✅ Hemen yanında ${what} var: hat ücreti yok.</p>`
+      : `<p class="small warn">⚠️ Yakınında ${what} yok, en yakını ${lfee.hops} hat uzakta. Hat ücreti: <b>+${tl(lfee.fee)} TL/MWh</b>. ${p.role === 'fabrika' ? 'Bir santrale' : 'Bir fabrikaya'} komşu bir bölge seçersen ücret düşer.</p>`;
     el.innerHTML = `<div class="businfo"><i style="background:${R.color}"></i><div><b>${esc(busName(B.id))}</b> · ${esc(R.name)}<small>${esc(R.desc)} Rüzgâr KF ${pct(R.wind)} · Güneş KF ${pct(R.solar)} · Arsa ×${R.land}</small></div></div>${conn}`;
   }
   function renderSliders(p) {
@@ -275,14 +280,14 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const body = p.role === 'uretici' ? rows([
       ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
       ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
-      ['Gelir', mtl(r.revenue)], ['Değişken maliyet', mtl(r.varCost)], ['Sabit maliyet', mtl(r.fixed)],
+      ['Gelir', mtl(r.revenue)], ['Değişken maliyet', mtl(r.varCost)], ['Sabit maliyet', mtl(r.fixed)], r.netFee > 0 && ['Hat ücreti', mtl(r.netFee)],
       ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
       ['CO₂', `${tl(r.co2)} ton`],
       ['Elektriğin gittiği yerler', r.to.map(t => `${esc(nm(t.id))}: ${f1(t.mw)} MW`).join('<br>') || '—'],
     ]) : rows([
       ['Karşılanan', `<b>${f1(r.served)} / ${r.req} MW</b> (${pct(r.ratio)})`, r.ratio < MIN_SERVED ? 'bad' : ''],
       ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
-      ['Günlük fatura', mtl(r.bill)],
+      ['Günlük fatura', mtl(r.bill)], r.netFee > 0 && ['Hat ücreti', mtl(r.netFee)],
       ['Üretim değeri', mtl(r.value)],
       ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
       ['Elektriğin geldiği yerler', r.from.map(t => `${esc(nm(t.id))}: ${f1(t.mw)} MW`).join('<br>') || '—'],
@@ -300,8 +305,8 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
         <div class="bwho"><div><small>Gönderen taraf · ${tl(lf)} TL</small>${who(fromB)}</div><span>➜</span><div><small>Alan taraf · ${tl(lt)} TL</small>${who(toB)}</div></div></li>` };
     }).sort((x, y) => y.mine - x.mine);
     const key = p.role === 'uretici'
-      ? rows([['Ürettiğin', `<b>${f1(r.P)} / ${f1(r.avail)} MW</b>`], ['Satış fiyatın', `<b>${tl(r.lmp)} TL/MWh</b>`], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']])
-      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
+      ? rows([['Ürettiğin', `<b>${f1(r.P)} / ${f1(r.avail)} MW</b>`], ['Satış fiyatın', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `−${tl(r.lineFee)} TL/MWh <small>(en yakın fabrika ${r.hops} hat ötede)</small>`, 'bad'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']])
+      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `+${tl(r.lineFee)} TL/MWh <small>(en yakın santral ${r.hops} hat ötede)</small>`, 'bad'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
     s.innerHTML = `${head}
       <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div>${key}<p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p></div>
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.slice(0, 2).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}

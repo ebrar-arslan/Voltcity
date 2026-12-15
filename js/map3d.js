@@ -440,7 +440,8 @@ export function createMap(container, { onPick } = {}) {
     const seen = new Set();
     const byBus = {};
     players.forEach(p => { if (p.cfg?.bus) (byBus[p.cfg.bus] ||= []).push(p); });
-    applyActive(new Set(Object.keys(byBus).map(Number)));
+    playerBuses = new Set(Object.keys(byBus).map(Number));
+    applyActive(new Set([...playerBuses, ...transitBuses]));
     while (feederGrp.children.length) { const c = feederGrp.children.pop(); c.geometry.dispose(); }
     for (const [bus, list] of Object.entries(byBus)) {
       const B = BUSES[BUS_IDX[bus]];
@@ -485,9 +486,11 @@ export function createMap(container, { onPick } = {}) {
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
 
   /* sonuçlar */
-  let results = null;
+  let results = null, playerBuses = new Set(), transitBuses = new Set();
   function setResults(res, playerOutput = {}) {
     results = res;
+    transitBuses = new Set(res?.transit || []);
+    applyActive(new Set([...playerBuses, ...transitBuses]));
     lineObj.forEach((L, l) => {
       if (!res) { L.flowMat.opacity = 0; L.parts.count = 0; L.binding = false; L.speed = 0; updateCap(L, l, null); return; }
       const r = res.lines[l];
