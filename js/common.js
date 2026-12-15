@@ -1,0 +1,46 @@
+import { BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF } from './data.js';
+
+export const $ = (s, r = document) => r.querySelector(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const tl = v => (v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('tr-TR'));
+export const mtl = v => (v == null || !isFinite(v) ? '—' : (v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + ' M TL');
+export const f1 = v => (v == null || !isFinite(v) ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 }));
+export const f3 = v => (v == null || !isFinite(v) ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: 3, minimumFractionDigits: 3 }));
+export const pct = v => (v == null || !isFinite(v) ? '—' : Math.round(v * 100) + '%');
+export const busName = id => { const b = BUSES[BUS_IDX[id]]; return b ? `B${b.id} ${b.name}` : '—'; };
+export const regionOf = id => REGIONS[BUSES[BUS_IDX[id]]?.region];
+export const lineName = l => `${busName(LINES[l][0])} → ${busName(LINES[l][1])}`;
+export function typeLabel(p) {
+  if (!p?.cfg) return '—';
+  return p.role === 'uretici' ? `${TECHS[p.cfg.tech]?.icon || ''} ${TECHS[p.cfg.tech]?.name || ''}` : `${SECTORS[p.cfg.sector]?.icon || ''} ${SECTORS[p.cfg.sector]?.name || ''}`;
+}
+export const roleLabel = r => (r === 'uretici' ? 'Üretici' : 'Fabrika');
+export const KV = 154; // iletim gerilimi
+
+export function rows(pairs) {
+  return '<table class="kv">' + pairs.filter(Boolean).map(([k, v, cls]) => `<tr${cls ? ` class="${cls}"` : ''}><th>${esc(k)}</th><td>${v}</td></tr>`).join('') + '</table>';
+}
+
+// Akıl veren kısa yorumlar (endüstri mühendisliği bakış açısı)
+export function tipsFor(p, r, res) {
+  const tips = [];
+  if (!r || !res) return tips;
+  const avg = res.lmp.reduce((a, v) => a + v, 0) / res.lmp.length;
+  const n = BUS_IDX[p.cfg.bus];
+  const behindBinding = res.binding.some(b => [LINES[b.line][0], LINES[b.line][1]].includes(p.cfg.bus) || false);
+  if (p.role === 'uretici') {
+    if (r.P < r.avail - 0.5 && r.offer > r.lmp) tips.push(`Teklifin (${tl(r.offer)} TL) baradaki fiyatın (${tl(r.lmp)} TL) üzerinde kaldı, bu yüzden tam kapasiteyle çalıştırılmadın.`);
+    if (r.P < r.avail - 0.5 && r.offer <= r.lmp) tips.push('Teklifin uygun olduğu halde tam çalışamadın: üretimin bir darboğaz hattına takıldı (kısıt teorisi: sistemin çıktısı en dar halkayla sınırlıdır).');
+    if (res.lmp[n] < avg * 0.8) tips.push(`Baranın fiyatı şehir ortalamasının çok altında (${tl(res.lmp[n])} vs ${tl(avg)} TL). Ürettiğin enerji dışarı çıkamıyor; yer seçimini tekrar düşün.`);
+    if (r.profit < 0 && r.fixed > 0) tips.push(`Sabit maliyetin (${mtl(r.fixed)}/gün) gelirini aştı. Daha küçük kapasite ya da daha verimli bölge dene.`);
+    if (r.co2 > 0) tips.push(`Bugünkü emisyonun ${tl(r.co2)} ton CO₂. Karbon vergisi marjinal maliyetini ${tl(TECHS[p.cfg.tech].co2 * 1000)} TL/MWh artırıyor.`);
+  } else {
+    if (r.ratio < 1 && p.cfg.bid < r.lmp) tips.push(`Esnek yük teklifin (${tl(p.cfg.bid)} TL) baradaki fiyatın (${tl(r.lmp)} TL) altında kaldı, esnek üretimin kısıldı.`);
+    if (r.bill > r.budget * 0.85) tips.push(`Enerji faturan bütçenin ${pct(r.bill / r.budget)}'i. Daha ucuz bir baraya taşınmak ya da talebi azaltmak gerekebilir.`);
+    if (res.lmp[n] > avg * 1.15) tips.push(`Baran pahalı (${tl(res.lmp[n])} TL). Bu genelde bir darboğazın "arkasında" kaldığını gösterir.`);
+    if (r.ratio >= 0.999 && r.bill < r.budget * 0.7) tips.push('Tam enerji aldın ve bütçenin rahatça altındasın. İyi bir konum seçimi!');
+  }
+  if (behindBinding && !tips.length) tips.push('Baran sıkışık bir hatta bağlı. Bir sonraki turda bunu hesaba kat.');
+  return tips.slice(0, 3);
+}
+export { BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF };

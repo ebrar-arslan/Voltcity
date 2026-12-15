@@ -1,0 +1,279 @@
+// Telefon (oyuncu) ekranı
+import { connect, probeRoom } from './net.js';
+import { maxProducerMW, capexOf } from './engine.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX } from './data.js';
+import {
+  $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
+  BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
+} from './common.js';
+
+export function startPlayer(room, brokerParam, testTag) {
+  document.body.className = 'phone';
+  const KEY = 'ee303grid-p-' + room + (testTag ? '-' + testTag : '');
+  let me = null;
+  try { me = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+  if (!me) me = { pid: 'p' + Math.random().toString(36).slice(2, 10), name: '', draft: null };
+  const saveMe = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch {} };
+  let st = null, net = null, conn = 'connecting', broker = brokerParam;
+  let viewKey = '', joined = false;
+
+  document.body.innerHTML = `<div id="ph"><header><b>Voltaşehir</b><span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
+
+  async function boot() {
+    if (broker == null || isNaN(broker)) {
+      $('#screen').innerHTML = `<div class="card center"><h2>Oda aranıyor…</h2><p class="muted">Kod: ${esc(room)}</p></div>`;
+      broker = await probeRoom(room);
+      if (broker < 0) { $('#screen').innerHTML = `<div class="card center"><h2>Oda bulunamadı</h2><p>Kodu kontrol et ya da projeksiyondaki QR kodu okut.</p><a class="btn" href="${location.pathname}">Geri</a></div>`; return; }
+    }
+    net = connect(broker, {
+      subs: [room + '/st'],
+      onStatus: s => { conn = s; renderConn(); if (s === 'ok') sendJoin(); },
+      onMessage: (t, d) => { if (t === room + '/st' && d.room === room) { st = d; onState(); } },
+    });
+    render();
+  }
+  function renderConn() {
+    const m = { ok: ['Bağlı', 'ok'], connecting: ['Bağlanıyor…', 'warn'], reconnect: ['Yeniden bağlanıyor…', 'warn'], offline: ['Bağlantı yok', 'bad'], error: ['Bağlantı hatası', 'bad'] }[conn] || ['…', 'warn'];
+    const c = $('#conn'); c.className = 'pill ' + m[1]; c.textContent = m[0];
+  }
+  function sendJoin() { if (me.name && net?.connected()) net.pub(room + '/up', { t: 'join', pid: me.pid, name: me.name }); }
+  setInterval(() => { if (me.name && (!myP() || Math.random() < 0.15)) sendJoin(); }, 4000);
+  let cfgTimer = null;
+  function sendCfg(ok = false) {
+    clearTimeout(cfgTimer);
+    const f = () => net?.pub(room + '/up', { t: 'cfg', pid: me.pid, cfg: me.draft, ok });
+    if (ok) f(); else cfgTimer = setTimeout(f, 350);
+  }
+  const myP = () => st?.players?.find(p => p.id === me.pid);
+
+  function onState() {
+    const p = myP();
+    if (p && !joined) { joined = true; }
+    // tur değişince taslağı sunucudaki ayarla eşitle
+    const key = viewKeyOf();
+    if (key !== viewKey) { viewKey = key; if (p?.cfg) me.draft = { ...p.cfg }; saveMe(); render(); }
+    else updateLive();
+  }
+  function viewKeyOf() {
+    const p = myP();
+    if (!st) return 'none';
+    if (!p) return 'notjoined:' + st.phase;
+    return [st.phase, st.round, p.role, p.out ? 'out' : 'in'].join('|');
+  }
+
+  function render() {
+    const s = $('#screen');
+    const p = myP();
+    if (!me.name || (!p && st && st.round >= 2)) {
+      if (st && st.round >= 2 && me.name && !p) { s.innerHTML = `<div class="card center"><h2>Oyun ilerledi</h2><p>Eleme turları başladığı için yeni oyuncu alınmıyor. Sonuçları projeksiyondan izleyebilirsin.</p></div>`; return; }
+      s.innerHTML = `<div class="card"><h2>Oyuna katıl</h2><p class="muted">Oda ${esc(room)}</p>
+        <form id="jf"><label>Adın (sınıfta görünecek)<input id="nm" maxlength="16" autocomplete="nickname" value="${esc(me.name)}" required></label><button class="primary" type="submit">Katıl</button></form></div>`;
+      $('#jf').onsubmit = e => { e.preventDefault(); me.name = $('#nm').value.trim().slice(0, 16); if (!me.name) return; saveMe(); sendJoin(); render(); };
+      return;
+    }
+    if (!st || !p) { s.innerHTML = `<div class="card center"><div class="spin"></div><h2>Bağlanıyor…</h2><p class="muted">Projeksiyondaki ekranın açık olduğundan emin ol.</p></div>`; return; }
+    if (st.phase === 'lobby') return renderRole(p);
+    if (p.out && st.phase !== 'results' && st.phase !== 'final') return renderOut(p);
+    if (st.phase === 'setup') return renderSetup(p);
+    if (st.phase === 'computing') { s.innerHTML = `<div class="card center"><div class="spin"></div><h2>Hesaplanıyor…</h2><p>Ekonomik dağıtım, Newton-Raphson güç akışı ve akış izleme çalışıyor. <b>Projeksiyona bak!</b></p></div>`; return; }
+    if (st.phase === 'results') return renderResults(p);
+    if (st.phase === 'final') return renderFinal(p);
+  }
+
+  function renderRole(p) {
+    const prod = p.role === 'uretici';
+    $('#screen').innerHTML = `<div class="card role ${p.role}">
+      <div class="big">${prod ? '⚡' : '🏭'}</div>
+      <h2>Merhaba ${esc(p.name)}, sen bir <b>${prod ? 'ÜRETİCİ' : 'FABRİKA'}</b>sın</h2>
+      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, kapasiteni ve elektriği kaça satacağını sen seçeceksin. Hiç satamazsan ya da zarar edersen 2. turda elenirsin.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Yeterli enerji alamazsan ya da enerji bütçeni aşarsan 2. turda elenirsin.'}</p>
+      <p class="muted">Oyun başlamayı bekliyor… Projeksiyona bak.</p></div>`;
+  }
+  function renderOut(p) {
+    $('#screen').innerHTML = `<div class="card center out"><div class="big">💥</div><h2>Tesisin çöktü</h2><p>${esc(p.why || '')}</p><p class="muted">Oyunu projeksiyondan izlemeye devam edebilirsin. Neden elendiğini düşün: darboğaz neredeydi?</p></div>`;
+  }
+
+  /* ------------------------------------------------ ayar ekranı */
+  function renderSetup(p) {
+    const prod = p.role === 'uretici';
+    const locked = st.round === 3 && !!p.cfg;
+    if (me.draft && (prod ? me.draft.sector : me.draft.tech)) me.draft = null; // başka role ait taslak
+    if (locked) me.draft = { ...p.cfg, ...(me.draft || {}), tech: p.cfg.tech, sector: p.cfg.sector, bus: p.cfg.bus };
+    const d = me.draft || {};
+    const ri = ROUND_INFO[st.round];
+    const typeCards = prod
+      ? Object.entries(TECHS).map(([k, T]) => `<button class="tcard ${d.tech === k ? 'on' : ''}" data-type="${k}" ${locked ? 'disabled' : ''}>
+          <div class="ti">${T.icon}</div><b>${esc(T.name)}</b>
+          <dl><dt>Kurulum</dt><dd>${T.capex} M TL/MW</dd><dt>Yakıt+O&B</dt><dd>${tl(T.fuel)} TL/MWh</dd><dt>Karbon vergisi</dt><dd>${tl(T.co2 * CARBON_TAX)} TL/MWh</dd><dt>Kapasite faktörü</dt><dd>${T.avail ? pct(T.avail) : 'bölgeye göre'}</dd></dl>
+          <small>${esc(T.note)}</small></button>`).join('')
+      : Object.entries(SECTORS).map(([k, T]) => `<button class="tcard ${d.sector === k ? 'on' : ''}" data-type="${k}" ${locked ? 'disabled' : ''}>
+          <div class="ti">${T.icon}</div><b>${esc(T.name)}</b>
+          <dl><dt>Kesilemez yük</dt><dd>%${Math.round(T.firm * 100)}</dd><dt>Katma değer</dt><dd>${tl(T.value)} TL/MWh</dd><dt>Güç faktörü</dt><dd>${T.pf}</dd></dl>
+          <small>${esc(T.note)}</small></button>`).join('');
+    $('#screen').innerHTML = `
+      <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small></div>
+      <div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><div class="tcards">${typeCards}</div></div>
+      <div class="card"><h3>2 · Yer seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir.</p>
+        <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div></div>
+      <div class="card"><h3>3 · ${prod ? 'Kapasite ve teklif' : 'Talep ve esneklik'}</h3><div id="sliders"></div></div>
+      <div class="card"><h3>Özet</h3><div id="calc"></div></div>
+      <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
+    $('#screen').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+      if (prod) { me.draft = { ...(me.draft || {}), tech: b.dataset.type }; if (TECHS[b.dataset.type].only && me.draft.bus && BUSES[BUS_IDX[me.draft.bus]].region !== TECHS[b.dataset.type].only) me.draft.bus = null; }
+      else me.draft = { ...(me.draft || {}), sector: b.dataset.type };
+      $('#screen').querySelectorAll('[data-type]').forEach(x => x.classList.toggle('on', x === b));
+      fillDefaults(p); changed(p);
+    });
+    bindMini(p, locked);
+    renderSliders(p); changed(p, true);
+    $('#okbtn').onclick = () => {
+      if (!complete(p)) { toast('Önce tüm seçimleri yap'); return; }
+      sendCfg(true); okPending = true; updateLive();
+    };
+  }
+  let okPending = false;
+  function fillDefaults(p) {
+    const d = me.draft; const prod = p.role === 'uretici';
+    if (prod) { d.mw ??= 40; d.offer ??= d.tech ? Math.min(PRICE_CAP, techMC(d.tech) + 300) : 2500; }
+    else { d.mw ??= 30; d.bid ??= 3000; }
+    renderSliders(p);
+  }
+  function complete(p) { const d = me.draft; return d && d.bus && (p.role === 'uretici' ? d.tech : d.sector) && d.mw; }
+  function miniMap(sel) {
+    const sc = st?.scale || 1;
+    const busCounts = {}; st?.players?.forEach(p => { if (p.cfg?.bus && !p.out) busCounts[p.cfg.bus] = (busCounts[p.cfg.bus] || 0) + 1; });
+    const ls = LINES.map(([f, t, , , , cap, tr], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${tr ? 'tr' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap">${Math.round(cap * sc)}</text>`; }).join('');
+    const bs = BUSES.map(b => `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''}" transform="translate(${b.x},${b.z})"><circle r="9" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`).join('');
+    return `<svg viewBox="-56 -52 108 104" class="minimap"><rect x="-56" y="-52" width="9" height="104" fill="#1d4e7a"/>${ls}${bs}</svg>`;
+  }
+  function bindMini(p, locked) {
+    $('#mini').querySelectorAll('[data-bus]').forEach(g => g.onclick = () => {
+      if (locked) return;
+      const id = Number(g.dataset.bus);
+      if (p.role === 'uretici' && me.draft?.tech && TECHS[me.draft.tech].only && BUSES[BUS_IDX[id]].region !== TECHS[me.draft.tech].only) { toast(`${TECHS[me.draft.tech].name} sadece ${REGIONS[TECHS[me.draft.tech].only].name} bölgesinde kurulabilir`); return; }
+      me.draft = { ...(me.draft || {}), bus: id };
+      $('#mini').innerHTML = miniMap(id); bindMini(p, locked);
+      fillDefaults(p); changed(p);
+    });
+    busInfo(p);
+  }
+  function busInfo(p) {
+    const d = me.draft; const el = $('#businfo'); if (!el) return;
+    if (!d?.bus) { el.innerHTML = '<p class="muted">Henüz yer seçmedin.</p>'; return; }
+    const B = BUSES[BUS_IDX[d.bus]], R = REGIONS[B.region];
+    el.innerHTML = `<div class="businfo"><i style="background:${R.color}"></i><div><b>${esc(busName(B.id))}</b> · ${esc(R.name)}<small>${esc(R.desc)} Rüzgâr KF ${pct(R.wind)} · Güneş KF ${pct(R.solar)} · Arsa ×${R.land}</small></div></div>`;
+  }
+  function renderSliders(p) {
+    const el = $('#sliders'); if (!el) return;
+    const d = me.draft || {}; const prod = p.role === 'uretici';
+    if (prod) {
+      if (!d.tech || !d.bus) { el.innerHTML = '<p class="muted">Önce teknoloji ve yer seç.</p>'; return; }
+      const max = Math.min(LIMITS.producerMW[1], maxProducerMW(d.tech, d.bus));
+      if (max < LIMITS.producerMW[0]) { el.innerHTML = `<p class="bad">Bu bölgede bütçen ${LIMITS.producerMW[0]} MW'lık ${esc(TECHS[d.tech].name)} santraline yetmiyor. Daha ucuz bir bölge seç.</p>`; d.mw = null; return; }
+      d.mw = Math.min(max, Math.max(LIMITS.producerMW[0], d.mw || 40));
+      const mc = techMC(d.tech);
+      el.innerHTML = `
+        <label>Kurulu güç: <b id="vmw">${d.mw} MW</b><input type="range" id="smw" min="${LIMITS.producerMW[0]}" max="${max}" step="1" value="${d.mw}"><small>Bütçen bu bölgede en fazla ${max} MW'a yetiyor.</small></label>
+        <label>Satış teklifi: <b id="voffer">${tl(d.offer)} TL/MWh</b><input type="range" id="soffer" min="0" max="${PRICE_CAP}" step="10" value="${d.offer}">
+        <small>Örnekler: marjinal maliyetin <b>${tl(mc)}</b> TL/MWh. Altında teklif verirsen çalıştıkça zarar edersin. Tavan fiyat ${tl(PRICE_CAP)} TL/MWh (ulusal şebeke bu fiyattan satıyor).</small></label>
+        <div class="presets"><button data-o="${mc}">Maliyetine sat (${tl(mc)})</button><button data-o="${Math.min(PRICE_CAP, mc + 400)}">+400 kâr payı</button><button data-o="${PRICE_CAP - 100}">Tavana yakın</button></div>`;
+      $('#smw').oninput = e => { d.mw = +e.target.value; $('#vmw').textContent = d.mw + ' MW'; changed(p); };
+      $('#soffer').oninput = e => { d.offer = +e.target.value; $('#voffer').textContent = tl(d.offer) + ' TL/MWh'; changed(p); };
+      el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { d.offer = +b.dataset.o; $('#soffer').value = d.offer; $('#voffer').textContent = tl(d.offer) + ' TL/MWh'; changed(p); });
+    } else {
+      if (!d.sector || !d.bus) { el.innerHTML = '<p class="muted">Önce sektör ve yer seç.</p>'; return; }
+      const S = SECTORS[d.sector];
+      el.innerHTML = `
+        <label>Talep: <b id="vmw">${d.mw} MW</b><input type="range" id="smw" min="${LIMITS.factoryMW[0]}" max="${LIMITS.factoryMW[1]}" step="1" value="${d.mw}"><small>Daha büyük fabrika daha çok katma değer üretir ama faturası da büyür.</small></label>
+        ${S.firm < 1 ? `<label>Esnek yük için ödemeye razı olduğun fiyat: <b id="vbid">${tl(d.bid)} TL/MWh</b><input type="range" id="sbid" min="${LIMITS.bid[0]}" max="${LIMITS.bid[1]}" step="50" value="${d.bid}">
+        <small>Bara fiyatı bu değeri geçerse esnek üretimin (%${Math.round((1 - S.firm) * 100)}) kısılır. Örnek: tipik fiyat 2.500–3.400 TL/MWh; ürününün değeri ${tl(S.value)} TL/MWh.</small></label>
+        <div class="presets"><button data-b="2000">Ucuzsa üret (2.000)</button><button data-b="3400">Tavana kadar (3.400)</button><button data-b="${S.value}">Her koşulda (${tl(S.value)})</button></div>` : '<p class="muted small">Kimya tesisinde yükün tamamı kesilemez: esnek teklif yok.</p>'}`;
+      $('#smw').oninput = e => { d.mw = +e.target.value; $('#vmw').textContent = d.mw + ' MW'; changed(p); };
+      $('#sbid') && ($('#sbid').oninput = e => { d.bid = +e.target.value; $('#vbid').textContent = tl(d.bid) + ' TL/MWh'; changed(p); });
+      el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { d.bid = +b.dataset.b; $('#sbid').value = d.bid; $('#vbid').textContent = tl(d.bid) + ' TL/MWh'; changed(p); });
+    }
+  }
+  function changed(p, initial = false) {
+    busInfo(p); calc(p);
+    if (!initial) { okPending = false; saveMe(); if (complete(p)) sendCfg(false); }
+    updateLive();
+  }
+  function calc(p) {
+    const el = $('#calc'); if (!el) return;
+    const d = me.draft;
+    if (!complete(p)) { el.innerHTML = '<p class="muted">Seçimlerini tamamlayınca hesap burada görünecek.</p>'; return; }
+    const B = BUSES[BUS_IDX[d.bus]];
+    if (p.role === 'uretici') {
+      const capex = capexOf(d), cf = techCF(d.tech, B.region), avail = d.mw * cf, fixed = capex * 1e6 * CRF_DAY, mc = techMC(d.tech);
+      const be = avail > 0 ? mc + fixed / (avail * HOURS) : Infinity;
+      el.innerHTML = `<div class="budget"><i style="width:${Math.min(100, 100 * capex / PRODUCER_BUDGET)}%"></i></div>
+        ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Teklifin', `${tl(d.offer)} TL/MWh`, d.offer < mc ? 'bad' : '']])}
+        ${be > PRICE_CAP ? '<p class="bad small">Tavan fiyatta bile sabit maliyetini çıkaramayabilirsin.</p>' : ''}${d.offer < mc ? '<p class="bad small">Teklifin marjinal maliyetinin altında: her MWh zarar.</p>' : ''}`;
+    } else {
+      const S = SECTORS[d.sector]; const firm = d.mw * S.firm;
+      const bill = pr => d.mw * pr * HOURS;
+      el.innerHTML = `${rows([['Kesilemez yük', `${f1(firm)} MW`], ['Esnek yük', `${f1(d.mw - firm)} MW · teklif ${tl(d.bid)} TL`], ['Fatura @2.500 TL', mtl(bill(2500))], ['Fatura @3.400 TL', mtl(bill(PRICE_CAP)), bill(PRICE_CAP) > FACTORY_BUDGET * 1e6 ? 'bad' : ''], ['Günlük enerji bütçesi', mtl(FACTORY_BUDGET * 1e6)], ['Hayatta kalma şartı', `en az %${MIN_SERVED * 100} karşılanma, bütçeyi aşmamak`]])}
+        ${S.firm < MIN_SERVED ? `<p class="warn small">Dikkat: kesilemez yükün %${Math.round(S.firm * 100)}. Esnek teklifin düşük kalırsa %${MIN_SERVED * 100} şartının altına düşebilirsin.</p>` : ''}`;
+    }
+  }
+  function updateLive() {
+    renderConn();
+    const p = myP(); if (!p || !st) return;
+    const el = $('#okstate');
+    if (el) {
+      const okNow = p.ok && !okPending ? true : p.ok;
+      el.innerHTML = okNow ? '<span class="tag ok">✓ Onaylandı</span> <small>Değiştirebilirsin</small>' : okPending ? '<span class="tag warn">Gönderiliyor…</span>' : '<span class="tag">Onaylanmadı</span>';
+      if (p.ok) okPending = false;
+      const b = $('#okbtn'); if (b) b.textContent = p.ok ? 'Güncelle ✓' : 'Onayla ✓';
+    }
+  }
+
+  /* ------------------------------------------------ sonuç ekranı */
+  function renderResults(p) {
+    const r = st.res?.[p.id];
+    const s = $('#screen');
+    if (!r) { s.innerHTML = `<div class="card center"><h2>Bu turda yoktun</h2></div>`; return; }
+    const res = { lmp: st.sys.lmp, binding: st.sys.binding };
+    const tips = tipsFor(p, r, res);
+    const all = Object.entries(st.res).sort((a, b) => b[1].score - a[1].score);
+    const rank = all.findIndex(([id]) => id === p.id) + 1;
+    const nm = id => (id === '__import' ? 'Ulusal şebeke' : st.players.find(x => x.id === id)?.name || '?');
+    const justOut = p.out && p.outRound === st.round;
+    const risk = st.round === 1 && r.fail.length;
+    const head = justOut ? `<div class="banner bad">💥 ELENDİN: ${esc(p.why)}</div>` : risk ? `<div class="banner warn">⚠️ Bu bir eleme turu olsaydı elenirdin: ${esc(r.fail.join(', '))}</div>` : st.round >= 2 ? '<div class="banner ok">✅ Hayattasın!</div>' : '<div class="banner ok">✅ Antrenman turu: güvendesin</div>';
+    const body = p.role === 'uretici' ? rows([
+      ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
+      ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
+      ['Gelir', mtl(r.revenue)], ['Değişken maliyet', mtl(r.varCost)], ['Sabit maliyet', mtl(r.fixed)],
+      ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+      ['CO₂', `${tl(r.co2)} ton`],
+      ['Elektriğin gittiği yerler', r.to.map(t => `${esc(nm(t.id))}: ${f1(t.mw)} MW`).join('<br>') || '—'],
+    ]) : rows([
+      ['Karşılanan', `<b>${f1(r.served)} / ${r.req} MW</b> (${pct(r.ratio)})`, r.ratio < MIN_SERVED ? 'bad' : ''],
+      ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],
+      ['Fatura / bütçe', `${mtl(r.bill)} / ${mtl(r.budget)}`, r.bill > r.budget ? 'bad' : ''],
+      ['Üretim değeri', mtl(r.value)],
+      ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+      ['Elektriğin geldiği yerler', r.from.map(t => `${esc(nm(t.id))}: ${f1(t.mw)} MW`).join('<br>') || '—'],
+    ]);
+    const bind = (st.sys.binding || []).map(b => `<li>Hat ${LINES[b.line][0]}–${LINES[b.line][1]} · gölge fiyat ${tl(b.shadow)} TL/MWh</li>`).join('');
+    s.innerHTML = `${head}
+      <div class="card"><div class="scorebox"><div><span>Denge puanı</span><b>${r.score}</b></div><div><span>Sınıf sırası</span><b>${rank}/${all.length}</b></div></div>${body}</div>
+      ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+      <div class="card"><h3>Şebekenin durumu</h3><div id="mini">${miniMap(p.cfg?.bus)}</div>
+        <p class="small muted">Kırmızı hatlar darboğaz. Darboğaz maliyeti: ${mtl(st.sys.cong)} / gün · kayıplar ${f1(st.sys.loss)} MW</p>${bind ? `<ul class="small">${bind}</ul>` : ''}</div>
+      <p class="muted center small">${st.round < 3 ? 'Sonraki tur başlayınca ayarlarını değiştirebileceksin.' : 'Final sonuçları projeksiyonda!'}</p>`;
+  }
+  function renderFinal(p) {
+    const pod = st.podium || [];
+    const i = pod.indexOf(p.id);
+    const nm = id => st.players.find(x => x.id === id)?.name || '?';
+    $('#screen').innerHTML = `<div class="card center final">
+      <div class="big">${i === 0 ? '👑' : i > 0 ? '🏅' : '🏁'}</div>
+      <h2>${i === 0 ? 'BAŞ MÜHENDİS SENSİN!' : i > 0 ? `${i + 1}. oldun!` : 'Oyun bitti'}</h2>
+      <ol class="podiumlist">${pod.map(id => `<li>${esc(nm(id))}</li>`).join('')}</ol>
+      <p class="muted">Teşekkürler! Projeksiyondaki "anarşinin bedeli" sonucuna bak.</p></div>`;
+  }
+  function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3200); }
+
+  boot();
+}

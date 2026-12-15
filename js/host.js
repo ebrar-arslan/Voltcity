@@ -1,0 +1,518 @@
+// Sunucu (projeksiyon) ekranı: oyunun tek yetkili kaynağı
+import { createMap } from './map3d.js';
+import { runRound, previewScale, maxProducerMW } from './engine.js';
+import { connect, BROKERS } from './net.js';
+import { botConfig } from './bots.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET } from './data.js';
+import {
+  $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
+  BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC,
+} from './common.js';
+
+const KEY = 'ee303grid-host';
+const BOT_NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Can', 'Elif', 'Burak', 'Deniz', 'Selin', 'Emre', 'Ece', 'Kerem', 'Defne', 'Mert', 'İrem', 'Onur', 'Naz', 'Arda', 'Duru', 'Tolga', 'Yağmur', 'Kaan', 'Ada', 'Efe', 'Lara', 'Barış', 'Melis', 'Umut', 'Cansu', 'Ozan', 'Pelin'];
+
+export function startHost({ solo = false } = {}) {
+  document.body.className = 'host';
+  document.body.innerHTML = HOST_HTML;
+  let S = null;
+  try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+  if (!S || S.v !== 3 || (S.solo !== solo)) S = freshState(solo);
+  let net = null, netStatus = solo ? 'solo' : 'connecting';
+  let tab = 'players', selected = null, res = S.lastRes || null;
+
+  const map = createMap($('#map'), { onPick: u => { selected = u; renderDetails(); } });
+
+  function freshState(solo) {
+    const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVYZ'[Math.floor(Math.random() * 21)]).join('');
+    return { v: 3, solo, room: code, broker: 0, phase: 'lobby', round: 0, players: {}, order: [], hist: {}, lastRes: null, podium: null, created: Date.now() };
+  }
+  const save = () => { S.lastRes = res; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+  const list = () => S.order.map(id => S.players[id]).filter(Boolean);
+  const active = () => list().filter(p => !p.out);
+
+  /* ------------------------------------------------ ağ */
+  function startNet(idx = S.broker) {
+    if (solo) return;
+    netStatus = 'connecting'; renderTop();
+    let ok = false;
+    net?.end();
+    net = connect(idx, {
+      subs: [S.room + '/up'],
+      onStatus: st => {
+        if (st === 'ok') { ok = true; S.broker = idx; netStatus = 'ok'; save(); publish(true); renderAll(); }
+        else if (ok) { netStatus = st; renderTop(); }
+      },
+      onMessage: (topic, d) => handleUp(d),
+    });
+    setTimeout(() => { if (!ok) { const nx = (idx + 1) % BROKERS.length; toast(`Sunucu ${idx + 1} yanıt vermedi, ${nx + 1}. sunucu deneniyor…`); startNet(nx); } }, 7000);
+  }
+  let pubTimer = null;
+  function publish(now = false) {
+    save();
+    if (solo || !net) return;
+    clearTimeout(pubTimer);
+    pubTimer = setTimeout(() => net.pub(S.room + '/st', publicState(), true), now ? 0 : 250);
+  }
+  setInterval(() => { if (net && netStatus === 'ok') net.pub(S.room + '/st', publicState(), true); }, 15000);
+  const R = (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+  function publicState() {
+    const out = {
+      room: S.room, phase: S.phase, round: S.round, t: Date.now(),
+      players: list().map(p => ({ id: p.id, name: p.name, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto })),
+      podium: S.podium, scale: previewScale(active()),
+    };
+    if (res && S.phase !== 'setup') {
+      out.sys = {
+        lmp: res.lmp, binding: res.binding, cong: res.congestionCost, loss: res.totalLoss, S: res.S, imp: res.importMW,
+        wl: res.welfareLoss, optCost: res.optCost,
+        lines: res.lines.map(l => ({ P: l.P, loading: l.loading, limit: l.limit, binding: l.binding })),
+      };
+      out.res = {};
+      for (const [id, r] of Object.entries(res.results)) {
+        const c = { ...r };
+        if (c.to) c.to = c.to.slice(0, 5); if (c.from) c.from = c.from.slice(0, 5);
+        out.res[id] = c;
+      }
+    }
+    return JSON.parse(JSON.stringify(out, R));
+  }
+
+  function handleUp(d) {
+    const pid = typeof d.pid === 'string' ? d.pid.slice(0, 24) : null;
+    if (!pid) return;
+    if (d.t === 'join') {
+      const name = String(d.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 16) || 'Oyuncu';
+      let p = S.players[pid];
+      if (!p) {
+        if (S.round >= 2) return; // eleme sonrası katılım yok
+        p = S.players[pid] = { id: pid, name: uniqueName(name, pid), role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now() };
+        S.order.push(pid);
+        toast(`${p.name} katıldı (${roleLabel(p.role)})`);
+        renderAll();
+      } else if (p.name !== name && S.phase === 'lobby') { p.name = uniqueName(name, pid); renderAll(); }
+      p.seen = Date.now();
+      publish();
+    } else if (d.t === 'cfg') {
+      const p = S.players[pid];
+      if (!p || p.out || S.phase !== 'setup') return;
+      const cfg = validCfg(p, d.cfg);
+      if (!cfg) return;
+      p.cfg = cfg; p.ok = !!d.ok; p.auto = false; p.seen = Date.now();
+      renderAll(); publish();
+    }
+  }
+  function uniqueName(name, pid) {
+    let n = name, k = 2;
+    while (list().some(p => p.id !== pid && p.name.toLocaleLowerCase('tr') === n.toLocaleLowerCase('tr'))) n = `${name} ${k++}`;
+    return n;
+  }
+  function assignRole() {
+    const ps = list(); const prod = ps.filter(p => p.role === 'uretici').length;
+    const target = 0.45;
+    const frac = ps.length ? prod / ps.length : 0.5;
+    const pr = frac < target ? 0.75 : 0.25;
+    return Math.random() < pr ? 'uretici' : 'fabrika';
+  }
+  function validCfg(p, c) {
+    if (!c || typeof c !== 'object') return null;
+    const bus = Number(c.bus); if (!BUS_IDX.hasOwnProperty(bus)) return null;
+    const clamp = (v, [a, b]) => Math.min(b, Math.max(a, Number(v) || a));
+    const prev = p.cfg;
+    if (p.role === 'uretici') {
+      if (!TECHS[c.tech]) return null;
+      if (TECHS[c.tech].only && BUSES[BUS_IDX[bus]].region !== TECHS[c.tech].only) return null;
+      const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)), offer: Math.round(clamp(c.offer, LIMITS.offer)) };
+      out.mw = Math.min(out.mw, maxProducerMW(out.tech, bus));
+      if (S.round === 3 && prev) { out.tech = prev.tech; out.bus = prev.bus; }
+      return out;
+    }
+    if (!SECTORS[c.sector]) return null;
+    const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)), bid: Math.round(clamp(c.bid, LIMITS.bid)) };
+    if (S.round === 3 && prev) { out.sector = prev.sector; out.bus = prev.bus; }
+    return out;
+  }
+
+  /* ------------------------------------------------ oyun akışı */
+  function addBots(n) {
+    for (let i = 0; i < n; i++) {
+      const id = 'bot' + Math.random().toString(36).slice(2, 8);
+      const used = new Set(list().map(p => p.name));
+      let nm = BOT_NAMES.find(x => !used.has('🤖 ' + x)) || ('Bot' + i);
+      const p = { id, name: '🤖 ' + nm, role: assignRole(), cfg: null, ok: false, out: false, bot: true };
+      S.players[id] = p; S.order.push(id);
+      if (S.phase === 'setup') { p.cfg = botConfig(p.role); p.ok = true; }
+    }
+    renderAll(); publish();
+  }
+  function startRound(n) {
+    S.round = n; S.phase = 'setup'; res = null; S.podium = null;
+    active().forEach(p => {
+      p.ok = false; p.auto = false;
+      if (p.bot) { p.cfg = botAdjust(p); p.ok = true; }
+    });
+    map.setResults(null);
+    toast(ROUND_INFO[n].title + ' başladı');
+    renderAll(); publish(true);
+  }
+  function botAdjust(p) {
+    const prevR = S.hist[S.round - 1]?.[p.id];
+    if (!p.cfg) return botConfig(p.role);
+    const c = { ...p.cfg };
+    if (S.round === 3) {
+      if (p.role === 'uretici') { c.offer = Math.max(techMC(c.tech), Math.round(c.offer * 0.95)); }
+      else { c.bid = Math.min(LIMITS.bid[1], c.bid + 400); c.mw = Math.max(10, c.mw - 5); }
+      return c;
+    }
+    const fresh = botConfig(p.role);
+    if (prevR && prevR.fail?.length) return Math.random() < 0.5 ? fresh : { ...c, ...(p.role === 'uretici' ? { offer: Math.max(techMC(c.tech), c.offer - 300) } : { bid: Math.min(6000, c.bid + 800), mw: Math.max(10, c.mw - 10) }) };
+    return Math.random() < 0.3 ? fresh : c;
+  }
+  async function compute() {
+    const ps = active();
+    ps.forEach(p => { if (!p.cfg) { p.cfg = botConfig(p.role); p.auto = true; } p.ok = true; });
+    if (!ps.length) { toast('Hesaplanacak oyuncu yok'); return; }
+    S.phase = 'computing'; renderAll(); publish(true);
+    showComputing();
+    await new Promise(r => setTimeout(r, 400));
+    const t0 = performance.now();
+    res = runRound(ps.map(p => ({ id: p.id, role: p.role, cfg: p.cfg })));
+    const dt = performance.now() - t0;
+    if (res.error) { toast(res.error); S.phase = 'setup'; renderAll(); return; }
+    await computingLog(res, dt);
+    S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail }]));
+    let outs = [];
+    if (S.round === 2) {
+      ps.forEach(p => { const r = res.results[p.id]; if (r.fail.length) { p.out = true; p.why = r.fail.join(', '); p.outRound = 2; outs.push(p.id); } });
+    }
+    if (S.round === 3) {
+      S.podium = Object.entries(res.results).sort((a, b) => b[1].score - a[1].score).slice(0, 3).map(([id]) => id);
+    }
+    S.phase = 'results';
+    map.setPlayers(list().map(p => ({ ...p, out: p.out && !outs.includes(p.id) })));
+    map.setResults(res, Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, r.role === 'uretici' ? (r.mw ? r.P / r.mw : 0) : 0])));
+    tab = 'bottleneck';
+    renderAll(); publish(true);
+    if (outs.length) {
+      setTimeout(() => { map.eliminate(outs); toast(`${outs.length} tesis elendi!`, 'bad'); showEliminations(outs); }, 2600);
+    }
+  }
+  function showFinal() {
+    S.phase = 'final'; renderAll(); publish(true);
+  }
+  function resetGame() {
+    if (!confirmBox('Yeni oyun başlatılsın mı? Tüm oyuncular ve sonuçlar silinir.', () => {
+      const keepSolo = S.solo;
+      S = freshState(keepSolo); res = null; save();
+      map.setResults(null); map.setPlayers([]);
+      if (!solo) startNet(0);
+      renderAll();
+    })) return;
+  }
+
+  /* ------------------------------------------------ arayüz */
+  function renderAll() {
+    renderTop(); renderPanel(); renderOverlay(); renderDetails();
+    map.setPlayers(list());
+    if (!res) map.setLineScale(previewScale(active()));
+    map.autoRotate(S.phase === 'lobby');
+  }
+  function renderTop() {
+    const ri = ROUND_INFO[S.round];
+    const ps = list();
+    const st = { ok: ['Bağlı', 'ok'], connecting: ['Bağlanıyor…', 'warn'], reconnect: ['Yeniden bağlanıyor…', 'warn'], offline: ['Bağlantı yok', 'bad'], error: ['Bağlantı hatası', 'bad'], solo: ['Solo prova (çevrimdışı)', 'ok'] }[netStatus] || ['?', 'warn'];
+    $('#top').innerHTML = `
+      <div class="brand"><b>Voltaşehir</b><span>EE303 · Şebeke & Darboğaz Oyunu</span></div>
+      <div class="round">${ri ? `<b>${esc(ri.title)}</b><span>${esc(phaseText())}</span>` : '<b>Lobi</b><span>Oyuncular katılıyor</span>'}</div>
+      <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}</div>
+      <div class="code" title="Oda kodu">${solo ? '' : `Kod <b>${esc(S.room)}</b>`}</div>
+      <div class="pill ${st[1]}">${st[0]}</div>`;
+  }
+  function phaseText() {
+    if (S.phase === 'setup') { const a = active(); return `Ayarlar: ${a.filter(p => p.ok).length}/${a.length} onayladı`; }
+    if (S.phase === 'computing') return 'Hesaplanıyor…';
+    if (S.phase === 'results') return 'Sonuçlar';
+    if (S.phase === 'final') return 'Final';
+    return '';
+  }
+  function primaryButton() {
+    if (S.phase === 'lobby') return `<button class="primary" id="btnStart" ${list().length < 2 ? 'disabled' : ''}>1. Turu başlat ▶</button>`;
+    if (S.phase === 'setup') return `<button class="primary" id="btnCompute">Hesapla ⚡ (ED + AC güç akışı)</button>`;
+    if (S.phase === 'results' && S.round < 3) return `<button class="primary" id="btnNext">${S.round + 1}. Tura geç ▶</button>`;
+    if (S.phase === 'results' && S.round === 3) return `<button class="primary" id="btnFinal">Baş Mühendisi açıkla 🏆</button>`;
+    if (S.phase === 'final') return `<button class="primary" id="btnReset">Yeni oyun</button>`;
+    return '';
+  }
+  function renderPanel() {
+    const tabs = [['players', 'Oyuncular'], ['bottleneck', 'Darboğaz'], ['flows', 'Akış'], ['rank', 'Sıralama']];
+    $('#panel').innerHTML = `
+      <nav class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</nav>
+      <div class="tabbody">${tabBody()}</div>
+      <div class="controls">
+        ${primaryButton()}
+        <div class="row2">
+          <button id="btnBots">🤖 5 bot ekle</button>
+          ${!solo ? '<button id="btnQR">QR göster</button>' : ''}
+          <button id="btnMenu">⋯</button>
+        </div>
+      </div>`;
+    $('#panel').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderPanel(); });
+    $('#panel').querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { const [k, id] = el.dataset.pick.split(':'); selected = { kind: k, id: k === 'player' ? id : Number(id) }; map.focus(selected.kind, selected.id); renderDetails(); });
+    $('#btnStart') && ($('#btnStart').onclick = () => startRound(1));
+    $('#btnCompute') && ($('#btnCompute').onclick = compute);
+    $('#btnNext') && ($('#btnNext').onclick = () => startRound(S.round + 1));
+    $('#btnFinal') && ($('#btnFinal').onclick = showFinal);
+    $('#btnReset') && ($('#btnReset').onclick = resetGame);
+    $('#btnBots').onclick = () => addBots(5);
+    $('#btnQR') && ($('#btnQR').onclick = () => { qrOpen = !qrOpen; renderOverlay(); });
+    $('#btnMenu').onclick = () => menu();
+  }
+  let qrOpen = false;
+  function tabBody() {
+    if (tab === 'players') {
+      const g = r => list().filter(p => p.role === r);
+      const item = p => {
+        const st = p.out ? '<span class="tag bad">elendi</span>' : S.phase === 'setup' ? (p.ok ? '<span class="tag ok">✓ onaylı</span>' : p.cfg ? '<span class="tag warn">düzenliyor</span>' : '<span class="tag">bekliyor</span>') : '';
+        const r = res?.results[p.id];
+        return `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}"><div><b>${esc(p.name)}</b><small>${esc(typeLabel(p))}${p.cfg ? ' · ' + esc(busName(p.cfg.bus)) + ' · ' + p.cfg.mw + ' MW' : ''}</small></div>${r && !p.out ? `<span class="score">${r.score}</span>` : ''}${st}</li>`;
+      };
+      return `<h3>⚡ Üreticiler (${g('uretici').length})</h3><ul class="plist">${g('uretici').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>
+              <h3>🏭 Fabrikalar (${g('fabrika').length})</h3><ul class="plist">${g('fabrika').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>`;
+    }
+    if (!res) return `<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>${tab === 'bottleneck' ? regionLegend() : ''}`;
+    if (tab === 'bottleneck') {
+      const maxL = Math.max(...res.lmp);
+      const lmpRows = BUSES.map((b, n) => ({ b, v: res.lmp[n] })).sort((a, b) => b.v - a.v);
+      const bind = res.binding.map(b => {
+        const L = LINES[b.line], lr = res.lines[b.line];
+        const fromB = lr.P >= 0 ? L[0] : L[1], toB = lr.P >= 0 ? L[1] : L[0];
+        return `<li data-pick="line:${b.line}"><b>${esc(lineName(b.line))}</b><small>Gölge fiyat <b>${tl(b.shadow)} TL/MWh</b> · ${f1(Math.abs(lr.P))}/${f1(lr.limit)} MW</small>
+          <small class="why">Akış ${esc(busName(fromB))} → ${esc(busName(toB))} yönünde. Hat dolu olduğu için fiyat ${tl(res.lmp[BUS_IDX[fromB]])} TL'den ${tl(res.lmp[BUS_IDX[toB]])} TL'ye çıkıyor.</small></li>`;
+      }).join('');
+      return `
+        <div class="kpis">
+          <div><span>Darboğaz maliyeti</span><b>${mtl(res.congestionCost)}</b><small>günlük refah kaybı</small></div>
+          <div><span>Hat kayıpları</span><b>${f1(res.totalLoss)} MW</b><small>AC güç akışı</small></div>
+          <div><span>Ulusal şebekeden ithalat</span><b>${f1(res.importSlack)} MW</b><small>${tl(PRICE_CAP)} TL/MWh</small></div>
+          <div><span>Merkezi optimuma göre kayıp</span><b>${mtl(res.welfareLoss)}</b><small>${res.optCost > 0 ? '%' + f1(100 * res.welfareLoss / res.optCost) + ' (anarşinin bedeli)' : ''}</small></div>
+        </div>
+        <h3>🚧 Bağlayıcı hatlar (darboğaz)</h3>
+        <ul class="blist">${bind || '<li class="empty">Bağlayıcı hat yok: şebeke rahat.</li>'}</ul>
+        <h3>📍 Baralara göre fiyat (LMP, TL/MWh)</h3>
+        <div class="bars">${lmpRows.map(({ b, v }) => `<div class="bar" data-pick="bus:${b.id}"><span>B${b.id} ${esc(b.name)}</span><i style="width:${Math.max(2, 100 * v / maxL)}%;background:${REGIONS[b.region].color}"></i><b>${tl(v)}</b></div>`).join('')}</div>
+        <h3>📈 En yüklü hatlar (AC)</h3>
+        <div class="bars">${res.lines.map((l, i) => ({ l, i })).sort((a, b) => b.l.loading - a.l.loading).slice(0, 6).map(({ l, i }) => `<div class="bar" data-pick="line:${i}"><span>${l.from}–${l.to}${l.trafo ? ' (trafo)' : ''}</span><i style="width:${Math.min(100, 100 * l.loading)}%;background:${l.loading > 0.98 ? '#ef4444' : l.loading > 0.7 ? '#eab308' : '#22c55e'}"></i><b>${pct(l.loading)}</b></div>`).join('')}</div>
+        <p class="muted small">Newton-Raphson ${res.converged ? `${res.iter} iterasyonda yakınsadı` : 'yakınsamadı (DC sonuçları gösteriliyor)'} · şebeke ölçeği ×${f1(res.S)}</p>`;
+    }
+    if (tab === 'flows') {
+      const flows = [];
+      for (const [id, r] of Object.entries(res.results)) if (r.role === 'fabrika') r.from.forEach(f => flows.push({ from: f.id, to: id, mw: f.mw }));
+      flows.sort((a, b) => b.mw - a.mw);
+      const mx = flows[0]?.mw || 1;
+      const nm = id => (id === '__import' ? '🇹🇷 Ulusal şebeke' : esc(S.players[id]?.name || '?'));
+      return `<p class="muted small">Orantılı paylaşım (Bialek) yöntemiyle AC hat akışları izlendi: hangi üreticinin elektriği hangi fabrikaya gidiyor?</p>
+        <div class="flows">${flows.slice(0, 18).map(f => `<div class="flow"><span>${nm(f.from)}</span><i style="width:${Math.max(3, 100 * f.mw / mx)}%"></i><span>→ ${nm(f.to)}</span><b>${f1(f.mw)} MW</b></div>`).join('') || '<p class="muted">Akış yok</p>'}</div>`;
+    }
+    if (tab === 'rank') {
+      const rk = Object.entries(res.results).sort((a, b) => b[1].score - a[1].score);
+      return `<p class="muted small">Denge puanı: kâr + kapasite kullanımı/karşılanma + karbon/bütçe dengesi (0–100).</p>
+        <ol class="rank">${rk.map(([id, r], i) => { const p = S.players[id]; return `<li data-pick="player:${esc(id)}" class="${i < 3 ? 'top' : ''} ${p?.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(p?.name)}<small>${esc(typeLabel(p))} · kâr ${mtl(r.profit)}</small></div><span class="score">${r.score}</span>${r.fail.length ? `<span class="tag ${S.round === 2 ? 'bad' : 'warn'}" title="${esc(r.fail.join(', '))}">${S.round === 1 ? 'riskte' : '✗'}</span>` : ''}</li>`; }).join('')}</ol>`;
+    }
+    return '';
+  }
+  function regionLegend() {
+    return `<h3>Bölgeler</h3><ul class="regions">${Object.values(REGIONS).map(r => `<li><i style="background:${r.color}"></i><div><b>${esc(r.name)}</b><small>${esc(r.desc)} Rüzgâr KF ${pct(r.wind)}, güneş KF ${pct(r.solar)}, arsa ×${r.land}</small></div></li>`).join('')}</ul>`;
+  }
+
+  function renderOverlay() {
+    const o = $('#overlay');
+    const url = joinUrl();
+    if (S.phase === 'lobby' || qrOpen) {
+      const ps = list();
+      o.className = 'overlay show lobby';
+      o.innerHTML = `<div class="card lobbycard">
+        ${qrOpen && S.phase !== 'lobby' ? '<button class="x" id="qrClose">✕</button>' : ''}
+        <div class="lobbygrid">
+          <div>
+            <h1>Voltaşehir'in elektriğini siz yöneteceksiniz</h1>
+            <p>Telefonunla QR kodu okut ya da adresi aç. Rolün (üretici ya da fabrika) rastgele verilecek. Yerini, teknolojini ve fiyatını sen seçeceksin; sonra gerçek bir AC güç akışı herkesin kaderini belirleyecek.</p>
+            ${solo ? '<p class="muted">Solo prova modundasın: "5 bot ekle" ile oyuncu ekleyip turları dene.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
+            <div class="chips">${ps.map(p => `<span class="chip ${p.role}">${esc(p.name)}</span>`).join('') || '<span class="muted">Henüz kimse yok…</span>'}</div>
+          </div>
+          ${solo ? '' : `<div class="qr">${qrSvg(url)}</div>`}
+        </div></div>`;
+      $('#qrClose') && ($('#qrClose').onclick = () => { qrOpen = false; renderOverlay(); });
+      return;
+    }
+    if (S.phase === 'final') {
+      const pod = S.podium || [];
+      const pl = pod.map(id => S.players[id]);
+      const r = id => res?.results[id];
+      o.className = 'overlay show';
+      o.innerHTML = `<div class="card final">
+        <h1>🏆 Baş Mühendis</h1>
+        <div class="podium">
+          ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${r(pod[i])?.score ?? ''} puan</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
+        </div>
+        <p>Sınıfın kurduğu denge, merkezi bir planlayıcının bulacağı optimuma göre günde <b>${mtl(res?.welfareLoss)}</b> refah kaybetti${res?.optCost > 0 ? ` (%${f1(100 * res.welfareLoss / res.optCost)})` : ''}. Bu fark, herkesin kendi çıkarını gözetmesinin bedeli: <b>anarşinin bedeli</b>.</p>
+        <button id="finClose">Haritaya dön</button>
+      </div>`;
+      $('#finClose').onclick = () => { o.className = 'overlay'; };
+      confetti();
+      return;
+    }
+    if (S.phase !== 'computing') { o.className = 'overlay'; o.innerHTML = ''; }
+  }
+  function joinUrl() { return `${location.origin}${location.pathname}?r=${S.room}&b=${S.broker}`; }
+  function qrSvg(text) {
+    try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { return ''; }
+  }
+  function showComputing() {
+    const o = $('#overlay');
+    o.className = 'overlay show';
+    o.innerHTML = `<div class="card computing"><h2>⚡ Hesaplanıyor</h2><pre id="clog"></pre></div>`;
+  }
+  async function computingLog(res, dt) {
+    const log = $('#clog'); if (!log) return;
+    const lines = [
+      `> Ekonomik dağıtım (DC-OPF, simpleks)… ${res.binding.length} bağlayıcı hat`,
+      `> LMP: ${BUSES.length} bara için marjinal fiyat hesaplandı`,
+      `> Newton-Raphson AC güç akışı… ${res.converged ? `${res.iter} iterasyonda yakınsadı ✓` : 'yakınsamadı ✗'}`,
+      `> Toplam kayıp: ${f1(res.totalLoss)} MW · ithalat: ${f1(res.importSlack)} MW`,
+      `> Akış izleme (orantılı paylaşım)… tamam`,
+      `> Toplam süre: ${f1(dt)} ms`,
+    ];
+    for (const l of lines) { log.textContent += l + '\n'; await new Promise(r => setTimeout(r, 380)); }
+    await new Promise(r => setTimeout(r, 500));
+    $('#overlay').className = 'overlay';
+  }
+  function showEliminations(ids) {
+    const o = $('#overlay');
+    o.className = 'overlay show';
+    o.innerHTML = `<div class="card elim"><h2>💥 Elenenler</h2><ul>${ids.map(id => { const p = S.players[id]; return `<li><b>${esc(p.name)}</b> <small>${esc(typeLabel(p))}</small><span>${esc(p.why)}</span></li>`; }).join('')}</ul><button id="elClose">Tamam</button></div>`;
+    $('#elClose').onclick = () => { o.className = 'overlay'; };
+  }
+
+  function renderDetails() {
+    const d = $('#details');
+    if (!selected) { d.className = 'details'; d.innerHTML = ''; return; }
+    let html = '';
+    if (selected.kind === 'bus') {
+      const B = BUSES[BUS_IDX[selected.id]], n = BUS_IDX[selected.id], v = res?.buses[n];
+      const here = list().filter(p => p.cfg?.bus === B.id);
+      html = `<h3>B${B.id} · ${esc(B.name)}</h3><p class="muted">${esc(REGIONS[B.region].name)} · Trafo merkezi</p>` + rows([
+        v && ['Gerilim |V|', `${f3(v.V)} pu · ${f1(v.V * KV)} kV`],
+        v && ['Faz açısı θ', `${f3(v.theta)}°`],
+        v && ['Üretim P / Q', `${f1(v.Pgen)} MW / ${f1(v.Qgen)} MVAr`],
+        v && ['Tüketim P / Q', `${f1(v.Pload)} MW / ${f1(v.Qload)} MVAr`],
+        v && ['Net enjeksiyon', `${f1(v.P)} MW / ${f1(v.Q)} MVAr`],
+        v && ['Bara fiyatı (LMP)', `<b>${tl(v.lmp)} TL/MWh</b>`],
+        v && v.shed > 0.01 && ['Kesilen yük', `${f1(v.shed)} MW`, 'bad'],
+        ['Şehir yükü (sabit)', `${f1(B.load[0] * 0.3)} MW`],
+        ['Rüzgâr / güneş KF', `${pct(REGIONS[B.region].wind)} / ${pct(REGIONS[B.region].solar)}`],
+        ['Bağlı tesisler', here.map(p => esc(p.name)).join(', ') || '—'],
+      ]);
+    } else if (selected.kind === 'line') {
+      const l = selected.id, L = LINES[l], r = res?.lines[l];
+      html = `<h3>${L[6] ? 'Transformatör' : 'İletim hattı'} ${L[0]}–${L[1]}</h3><p class="muted">${esc(lineName(l))}</p>` + rows([
+        ['R / X (pu)', `${L[2]} / ${L[3]}`],
+        ['Kapasite', `${f1(r ? r.limit : L[5])} MW`],
+        r && [`P / Q (${L[0]}→${L[1]})`, `${f1(r.Pij)} MW / ${f1(r.Qij)} MVAr`],
+        r && [`P / Q (${L[1]}→${L[0]})`, `${f1(r.Pji)} MW / ${f1(r.Qji)} MVAr`],
+        r && ['Kayıp', `${f3(r.loss)} MW · ${f3(r.qloss)} MVAr`],
+        r && ['Yüklenme', `<b>${pct(r.loading)}</b>`, r.loading > 0.98 ? 'bad' : ''],
+        r && r.binding && ['Darboğaz', `Bağlayıcı · gölge fiyat <b>${tl(r.shadow)} TL/MWh</b>`, 'bad'],
+        r && ['DC akış (ED)', `${f1(r.dcFlow)} MW`],
+      ]);
+    } else if (selected.kind === 'player') {
+      const p = S.players[selected.id]; if (!p) { selected = null; return renderDetails(); }
+      const r = res?.results[p.id];
+      const nm = id => (id === '__import' ? 'Ulusal şebeke' : S.players[id]?.name || '?');
+      html = `<h3>${esc(p.name)}</h3><p class="muted">${roleLabel(p.role)} · ${esc(typeLabel(p))}${p.out ? ' · <b class="bad">ELENDİ</b>' : ''}</p>`;
+      if (!p.cfg) html += '<p class="muted">Henüz ayar yapmadı.</p>';
+      else if (p.role === 'uretici') html += rows([
+        ['Konum', esc(busName(p.cfg.bus))],
+        ['Kurulu güç', `${p.cfg.mw} MW`], ['Teklif', `${tl(p.cfg.offer)} TL/MWh`], ['Marjinal maliyet', `${tl(techMC(p.cfg.tech))} TL/MWh`],
+        r && ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
+        r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
+        r && ['Gelir − değişken − sabit', `${mtl(r.revenue)} − ${mtl(r.varCost)} − ${mtl(r.fixed)}`],
+        r && ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+        r && ['CO₂', `${tl(r.co2)} ton/gün`],
+        r && ['Elektriği nereye gitti', r.to.slice(0, 4).map(t => `${esc(nm(t.id))} ${f1(t.mw)} MW`).join('<br>') || '—'],
+        r && ['Denge puanı', `<b>${r.score}</b>`],
+        p.out && ['Elenme nedeni', esc(p.why), 'bad'],
+      ]);
+      else html += rows([
+        ['Konum', esc(busName(p.cfg.bus))],
+        ['Talep', `${p.cfg.mw} MW (kesilemez %${Math.round(SECTORS[p.cfg.sector].firm * 100)})`], ['Esnek yük teklifi', `${tl(p.cfg.bid)} TL/MWh`],
+        r && ['Karşılanan', `<b>${f1(r.served)} MW</b> (${pct(r.ratio)})`],
+        r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
+        r && ['Fatura / bütçe', `${mtl(r.bill)} / ${mtl(r.budget)}`, r.bill > r.budget ? 'bad' : ''],
+        r && ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok'],
+        r && ['Elektrik kimden geldi', r.from.slice(0, 4).map(t => `${esc(nm(t.id))} ${f1(t.mw)} MW`).join('<br>') || '—'],
+        r && ['Denge puanı', `<b>${r.score}</b>`],
+        p.out && ['Elenme nedeni', esc(p.why), 'bad'],
+      ]);
+    }
+    d.className = 'details show';
+    d.innerHTML = `<button class="x" id="dClose">✕</button>${html}`;
+    $('#dClose').onclick = () => { selected = null; map.select(null); renderDetails(); };
+  }
+
+  function toast(msg, kind = '') {
+    const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+    $('#toasts').appendChild(t); setTimeout(() => t.remove(), 4200);
+  }
+  function confirmBox(msg, yes) {
+    const o = $('#modal');
+    o.className = 'overlay show';
+    o.innerHTML = `<div class="card"><p>${esc(msg)}</p><div class="row2"><button id="mNo">Vazgeç</button><button class="primary" id="mYes">Evet</button></div></div>`;
+    $('#mNo').onclick = () => { o.className = 'overlay'; };
+    $('#mYes').onclick = () => { o.className = 'overlay'; yes(); };
+    return true;
+  }
+  function menu() {
+    const o = $('#modal');
+    o.className = 'overlay show';
+    o.innerHTML = `<div class="card menu"><h3>Sunucu menüsü</h3>
+      ${!solo ? `<p class="muted small">Bağlantı: sunucu ${S.broker + 1} (${esc(BROKERS[S.broker].replace('wss://', '').split('/')[0])})</p>
+      <button id="mBroker">Başka sunucuya geç</button>
+      <button id="mTest">Bu bilgisayarda test telefonu aç</button>` : ''}
+      ${S.phase === 'setup' ? '<button id="mBack">Turu yeniden başlat (ayarları sıfırla)</button>' : ''}
+      <button id="mReset">Yeni oyun (her şeyi sil)</button>
+      <button id="mHome">Ana sayfa</button>
+      <button id="mClose" class="primary">Kapat</button></div>`;
+    const close = () => { o.className = 'overlay'; };
+    $('#mClose').onclick = close;
+    $('#mReset').onclick = () => { close(); resetGame(); };
+    $('#mHome').onclick = () => { location.href = location.pathname; };
+    $('#mBroker') && ($('#mBroker').onclick = () => { close(); S.broker = (S.broker + 1) % BROKERS.length; startNet(S.broker); renderOverlay(); });
+    $('#mTest') && ($('#mTest').onclick = () => { window.open(joinUrl() + '&test=' + Math.random().toString(36).slice(2, 6), '_blank'); close(); });
+    $('#mBack') && ($('#mBack').onclick = () => { close(); startRound(S.round); });
+  }
+  function confetti() {
+    const c = $('#confetti'); c.innerHTML = '';
+    for (let i = 0; i < 120; i++) { const s = document.createElement('i'); s.style.left = Math.random() * 100 + '%'; s.style.background = ['#facc15', '#22c55e', '#3b82f6', '#ef4444', '#a855f7'][i % 5]; s.style.animationDelay = Math.random() * 2 + 's'; s.style.animationDuration = 2.5 + Math.random() * 2 + 's'; c.appendChild(s); }
+    setTimeout(() => { c.innerHTML = ''; }, 6000);
+  }
+
+  // bir önceki oturumdan devam
+  if (S.phase === 'computing') S.phase = res ? 'results' : 'setup';
+  if (res) { map.setPlayers(list()); map.setResults(res, {}); }
+  renderAll();
+  startNet(S.broker);
+  window.addEventListener('beforeunload', save);
+}
+
+const HOST_HTML = `
+<header id="top"></header>
+<main>
+  <div id="map"></div>
+  <aside id="panel"></aside>
+  <div id="details" class="details"></div>
+  <div id="legend"><span><i style="background:#22c55e"></i>rahat</span><span><i style="background:#eab308"></i>%70+</span><span><i style="background:#ef4444"></i>dolu / darboğaz</span><span class="muted">Kalınlık = MW · Tıkla: detay</span></div>
+</main>
+<div id="overlay" class="overlay"></div>
+<div id="modal" class="overlay"></div>
+<div id="toasts"></div>
+<div id="confetti"></div>`;
