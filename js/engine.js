@@ -305,13 +305,13 @@ export function runRound(players, opts = {}) {
   const totalDemand = bg.reduce((a, v) => a + v, 0) + facts.reduce((a, p) => a + p.cfg.mw, 0);
   const S = networkScale(totalDemand);
   const limits = LINES.map(l => l[5] * S);
-  const importCap = 0.35 * totalDemand;
+  const importCap = 0.55 * totalDemand;
 
   const gens = prods.map(p => {
     const reg = BUSES[BUS_IDX[p.cfg.bus]].region;
     const cf = techCF(p.cfg.tech, reg);
     const mw = Math.min(p.cfg.mw, maxProducerMW(p.cfg.tech, p.cfg.bus));
-    return { bus: p.cfg.bus, pmax: mw * cf, cost: p.cfg.offer, mc: techMC(p.cfg.tech), mw, cf, id: p.id };
+    return { bus: p.cfg.bus, pmax: mw * cf, cost: techMC(p.cfg.tech), mc: techMC(p.cfg.tech), mw, cf, id: p.id };
   });
   gens.push({ bus: 1, pmax: importCap, cost: PRICE_CAP, mc: PRICE_CAP, id: '__import' });
   const firm = bg.slice();
@@ -319,7 +319,7 @@ export function runRound(players, opts = {}) {
   facts.forEach(p => {
     const s = SECTORS[p.cfg.sector];
     firm[BUS_IDX[p.cfg.bus]] += p.cfg.mw * s.firm;
-    if (s.firm < 1) flex.push({ bus: p.cfg.bus, pmax: p.cfg.mw * (1 - s.firm), bid: p.cfg.bid, value: s.value, id: p.id });
+    if (s.firm < 1) flex.push({ bus: p.cfg.bus, pmax: p.cfg.mw * (1 - s.firm), bid: s.value, value: s.value, id: p.id });
   });
 
   const base = dcopf(gens, flex, firm, limits);

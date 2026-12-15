@@ -14,13 +14,10 @@ export function botConfig(role, r = Math.random, prev) {
     }
     const max = Math.min(LIMITS.producerMW[1], maxProducerMW(tech, bus));
     const mw = Math.max(LIMITS.producerMW[0], Math.round(LIMITS.producerMW[0] + r() * (max - LIMITS.producerMW[0])));
-    const mc = techMC(tech);
-    const offer = Math.min(LIMITS.offer[1], Math.round((mc + r() * 900) / 10) * 10);
-    return { tech, bus, mw, offer };
+    return { tech, bus, mw };
   }
   const sector = prev?.sector || pick(Object.keys(SECTORS), r);
   const bus = prev?.bus || pick(BUSES.filter(b => allowedAt('fabrika', sector, b.id) && (b.region !== 'ova' || r() < .2)), r).id;
   const mw = Math.round(10 + r() * 40);
-  const bid = Math.round((1800 + r() * 3000) / 50) * 50;
-  return { sector, bus, mw, bid };
+  return { sector, bus, mw };
 }

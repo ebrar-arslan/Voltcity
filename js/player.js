@@ -112,18 +112,18 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const typeCards = prod
       ? Object.entries(TECHS).map(([k, T]) => `<button class="tcard ${d.tech === k ? 'on' : ''}" data-type="${k}" ${locked ? 'disabled' : ''}>
           <div class="ti">${T.icon}</div><b>${esc(T.name)}</b>
-          <dl><dt>Kurulum</dt><dd>${T.capex} M TL/MW</dd><dt>Yakıt+O&B</dt><dd>${tl(T.fuel)} TL/MWh</dd><dt>Karbon vergisi</dt><dd>${tl(T.co2 * CARBON_TAX)} TL/MWh</dd><dt>Kapasite faktörü</dt><dd>${T.avail ? pct(T.avail) : 'bölgeye göre'}</dd></dl>
+          <dl><dt>Kurulum</dt><dd>${T.capex} M TL/MW</dd><dt>Üretim maliyeti${T.co2 ? ' (karbon dahil)' : ''}</dt><dd>${tl(techMC(k))} TL/MWh</dd><dt>Çalışma oranı</dt><dd>${T.avail ? pct(T.avail) : 'bölgeye göre'}</dd></dl>
           <small>${esc(T.note)}</small></button>`).join('')
       : Object.entries(SECTORS).map(([k, T]) => `<button class="tcard ${d.sector === k ? 'on' : ''}" data-type="${k}" ${locked ? 'disabled' : ''}>
           <div class="ti">${T.icon}</div><b>${esc(T.name)}</b>
-          <dl><dt>Kesilemez yük</dt><dd>%${Math.round(T.firm * 100)}</dd><dt>Katma değer</dt><dd>${tl(T.value)} TL/MWh</dd><dt>Güç faktörü</dt><dd>${T.pf}</dd></dl>
+          <dl><dt>Kesilemez yük</dt><dd>%${Math.round(T.firm * 100)}</dd><dt>Ürün değeri</dt><dd>${tl(T.value)} TL/MWh</dd></dl>
           <small>${esc(T.note)}</small></button>`).join('');
     $('#screen').innerHTML = `
       <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small><div class="wallet">💰 Kasan: <b>${mm(p.cash ?? START_CASH)}</b></div></div>
       <div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><div class="tcards">${typeCards}</div></div>
       <div class="card"><h3>2 · Yer seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir.</p>
         <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div></div>
-      <div class="card"><h3>3 · ${prod ? 'Kapasite ve teklif' : 'Talep ve esneklik'}</h3><div id="sliders"></div></div>
+      <div class="card"><h3>3 · ${prod ? 'Kapasite' : 'Talep'}</h3><div id="sliders"></div></div>
       <div class="card"><h3>Özet</h3><div id="calc"></div></div>
       <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
     $('#screen').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
@@ -144,8 +144,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   let okPending = false;
   function fillDefaults(p) {
     const d = me.draft; const prod = p.role === 'uretici';
-    if (prod) { d.mw ??= 40; d.offer ??= d.tech ? Math.min(PRICE_CAP, techMC(d.tech) + 300) : 2500; }
-    else { d.mw ??= 30; d.bid ??= 3000; }
+    if (prod) d.mw ??= 40; else d.mw ??= 30;
     renderSliders(p);
   }
   function complete(p) { const d = me.draft; return d && d.bus && (p.role === 'uretici' ? d.tech : d.sector) && d.mw; }
@@ -194,23 +193,15 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       const mc = techMC(d.tech);
       el.innerHTML = `
         <label>Kurulu güç: <b id="vmw">${d.mw} MW</b><input type="range" id="smw" min="${LIMITS.producerMW[0]}" max="${max}" step="1" value="${d.mw}"><small>Bütçen bu bölgede en fazla ${max} MW'a yetiyor.</small></label>
-        <label>Satış teklifi: <b id="voffer">${tl(d.offer)} TL/MWh</b><input type="range" id="soffer" min="0" max="${PRICE_CAP}" step="10" value="${d.offer}">
-        <small>Örnekler: marjinal maliyetin <b>${tl(mc)}</b> TL/MWh. Altında teklif verirsen çalıştıkça zarar edersin. Tavan fiyat ${tl(PRICE_CAP)} TL/MWh (ulusal şebeke bu fiyattan satıyor).</small></label>
-        <div class="presets"><button data-o="${mc}">Maliyetine sat (${tl(mc)})</button><button data-o="${Math.min(PRICE_CAP, mc + 400)}">+400 kâr payı</button><button data-o="${PRICE_CAP - 100}">Tavana yakın</button></div>`;
+        <p class="small muted">Elektriğin, bulunduğun baranın fiyatından (LMP) satılır. Fiyatı piyasa belirler; sen yerini, teknolojini ve büyüklüğünü seçersin.</p>`;
       $('#smw').oninput = e => { d.mw = +e.target.value; $('#vmw').textContent = d.mw + ' MW'; changed(p); };
-      $('#soffer').oninput = e => { d.offer = +e.target.value; $('#voffer').textContent = tl(d.offer) + ' TL/MWh'; changed(p); };
-      el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { d.offer = +b.dataset.o; $('#soffer').value = d.offer; $('#voffer').textContent = tl(d.offer) + ' TL/MWh'; changed(p); });
     } else {
       if (!d.sector || !d.bus) { el.innerHTML = '<p class="muted">Önce sektör ve yer seç.</p>'; return; }
       const S = SECTORS[d.sector];
       el.innerHTML = `
         <label>Talep: <b id="vmw">${d.mw} MW</b><input type="range" id="smw" min="${LIMITS.factoryMW[0]}" max="${LIMITS.factoryMW[1]}" step="1" value="${d.mw}"><small>Daha büyük fabrika daha çok katma değer üretir ama faturası da büyür.</small></label>
-        ${S.firm < 1 ? `<label>Esnek yük için ödemeye razı olduğun fiyat: <b id="vbid">${tl(d.bid)} TL/MWh</b><input type="range" id="sbid" min="${LIMITS.bid[0]}" max="${LIMITS.bid[1]}" step="50" value="${d.bid}">
-        <small>Bara fiyatı bu değeri geçerse esnek üretimin (%${Math.round((1 - S.firm) * 100)}) kısılır. Örnek: tipik fiyat 2.500–3.400 TL/MWh; ürününün değeri ${tl(S.value)} TL/MWh.</small></label>
-        <div class="presets"><button data-b="2000">Ucuzsa üret (2.000)</button><button data-b="3400">Tavana kadar (3.400)</button><button data-b="${S.value}">Her koşulda (${tl(S.value)})</button></div>` : '<p class="muted small">Kimya tesisinde yükün tamamı kesilemez: esnek teklif yok.</p>'}`;
+        <p class="small muted">Elektriği bulunduğun baranın fiyatından (LMP) alırsın. ${S.firm < 1 ? `Fiyat ürününün değerini (${tl(S.value)} TL/MWh) aşarsa esnek kısmın (%${Math.round((1 - S.firm) * 100)}) otomatik kısılır.` : 'Yükünün tamamı kesilemez.'}</p>`;
       $('#smw').oninput = e => { d.mw = +e.target.value; $('#vmw').textContent = d.mw + ' MW'; changed(p); };
-      $('#sbid') && ($('#sbid').oninput = e => { d.bid = +e.target.value; $('#vbid').textContent = tl(d.bid) + ' TL/MWh'; changed(p); });
-      el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { d.bid = +b.dataset.b; $('#sbid').value = d.bid; $('#vbid').textContent = tl(d.bid) + ' TL/MWh'; changed(p); });
     }
   }
   function changed(p, initial = false) {
@@ -227,12 +218,12 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       const capex = capexOf(d), cf = techCF(d.tech, B.region), avail = d.mw * cf, fixed = capex * 1e6 * CRF_DAY, mc = techMC(d.tech);
       const be = avail > 0 ? mc + fixed / (avail * HOURS) : Infinity;
       el.innerHTML = `${landRows(p)}<div class="budget"><i style="width:${Math.min(100, 100 * capex / PRODUCER_BUDGET)}%"></i></div>
-        ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Teklifin', `${tl(d.offer)} TL/MWh`, d.offer < mc ? 'bad' : '']])}
-        ${be > PRICE_CAP ? '<p class="bad small">Tavan fiyatta bile sabit maliyetini çıkaramayabilirsin.</p>' : ''}${d.offer < mc ? '<p class="bad small">Teklifin marjinal maliyetinin altında: her MWh zarar.</p>' : ''}`;
+        ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Başa baş için gereken bara fiyatı', be > PRICE_CAP ? 'tavanın üstünde' : 'yaklaşık bu kadar', be > PRICE_CAP ? 'bad' : '']])}
+        ${be > PRICE_CAP ? '<p class="bad small">Tavan fiyatta bile sabit maliyetini çıkaramayabilirsin.</p>' : ''}`;
     } else {
       const S = SECTORS[d.sector]; const firm = d.mw * S.firm;
       const bill = pr => d.mw * pr * HOURS;
-      el.innerHTML = `${landRows(p)}${rows([['Kesilemez yük', `${f1(firm)} MW`], ['Esnek yük', `${f1(d.mw - firm)} MW · teklif ${tl(d.bid)} TL`], ['Fatura @2.500 TL', mtl(bill(2500))], ['Fatura @3.400 TL', mtl(bill(PRICE_CAP)), bill(PRICE_CAP) > FACTORY_BUDGET * 1e6 ? 'bad' : ''], ['Karşılanmayan talep cezası', `${tl(2000)} TL/MWh`], ['Elenme', 'kasa eksiye düşerse iflas']])}
+      el.innerHTML = `${landRows(p)}${rows([['Kesilemez yük', `${f1(firm)} MW`], ['Esnek yük', `${f1(d.mw - firm)} MW`], ['Tahmini günlük fatura (3.400 TL/MWh)', mtl(bill(PRICE_CAP))], ['Karşılanmayan talep cezası', `${tl(2000)} TL/MWh`], ['Elenme', 'kasa eksiye düşerse iflas']])}
         ${S.firm < MIN_SERVED ? `<p class="warn small">Dikkat: kesilemez yükün %${Math.round(S.firm * 100)}. Esnek teklifin düşük kalırsa üretimin kısılır, karşılanmayan her MWh için ceza ödersin.</p>` : ''}`;
     }
   }

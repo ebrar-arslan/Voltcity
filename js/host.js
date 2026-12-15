@@ -130,7 +130,7 @@ export function startHost({ solo = false } = {}) {
   }
   function assignRole() {
     const ps = list(); const prod = ps.filter(p => p.role === 'uretici').length;
-    const target = 0.45;
+    const target = 0.55;
     const frac = ps.length ? prod / ps.length : 0.5;
     const pr = frac < target ? 0.75 : 0.25;
     return Math.random() < pr ? 'uretici' : 'fabrika';
@@ -143,14 +143,14 @@ export function startHost({ solo = false } = {}) {
     if (p.role === 'uretici') {
       if (!TECHS[c.tech]) return null;
       if (!allowedAt('uretici', c.tech, bus) && !(S.round === 3 && prev)) return null;
-      const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)), offer: Math.round(clamp(c.offer, LIMITS.offer)) };
+      const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)) };
       out.mw = Math.min(out.mw, maxProducerMW(out.tech, bus));
       if (S.round === 3 && prev) { out.tech = prev.tech; out.bus = prev.bus; }
       return out;
     }
     if (!SECTORS[c.sector]) return null;
     if (!allowedAt('fabrika', c.sector, bus) && !(S.round === 3 && prev)) return null;
-    const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)), bid: Math.round(clamp(c.bid, LIMITS.bid)) };
+    const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)) };
     if (S.round === 3 && prev) { out.sector = prev.sector; out.bus = prev.bus; }
     return out;
   }
@@ -182,12 +182,12 @@ export function startHost({ solo = false } = {}) {
     if (!p.cfg) return botConfig(p.role);
     const c = { ...p.cfg };
     if (S.round === 3) {
-      if (p.role === 'uretici') { c.offer = Math.max(techMC(c.tech), Math.round(c.offer * 0.95)); }
-      else { c.bid = Math.min(LIMITS.bid[1], c.bid + 400); c.mw = Math.max(10, c.mw - 5); }
+      if (p.role === 'uretici') { if (prevR?.warn?.length) c.mw = Math.max(20, c.mw - 10); }
+      else if (prevR?.warn?.length) c.mw = Math.max(10, c.mw - 8);
       return c;
     }
     const fresh = botConfig(p.role);
-    if (prevR && (prevR.fail?.length || prevR.warn?.length)) return Math.random() < 0.5 ? fresh : { ...c, ...(p.role === 'uretici' ? { offer: Math.max(techMC(c.tech), c.offer - 300) } : { bid: Math.min(6000, c.bid + 800), mw: Math.max(10, c.mw - 10) }) };
+    if (prevR && (prevR.fail?.length || prevR.warn?.length)) return Math.random() < 0.5 ? fresh : { ...c, mw: Math.max(p.role === 'uretici' ? 20 : 10, c.mw - 10) };
     return Math.random() < 0.3 ? fresh : c;
   }
   async function compute() {
@@ -329,7 +329,7 @@ export function startHost({ solo = false } = {}) {
           <div><span>Darboğaz maliyeti</span><b>${mtl(res.congestionCost)}</b><small>günlük refah kaybı</small></div>
           <div><span>Hat kayıpları</span><b>${f1(res.totalLoss)} MW</b><small>AC güç akışı</small></div>
           <div><span>Ulusal şebekeden ithalat</span><b>${f1(res.importSlack)} MW</b><small>${tl(PRICE_CAP)} TL/MWh</small></div>
-          <div><span>Merkezi optimuma göre kayıp</span><b>${mtl(res.welfareLoss)}</b><small>${res.optCost > 0 ? '%' + f1(100 * res.welfareLoss / res.optCost) + ' (anarşinin bedeli)' : ''}</small></div>
+          <div><span>Ortalama bara fiyatı</span><b>${tl(res.lmp.reduce((a, v) => a + v, 0) / res.lmp.length)} TL</b><small>en düşük ${tl(Math.min(...res.lmp))} · en yüksek ${tl(Math.max(...res.lmp))}</small></div>
         </div>
         <h3>🚧 Bağlayıcı hatlar (darboğaz)</h3>
         <ul class="blist">${bind || '<li class="empty">Bağlayıcı hat yok: şebeke rahat.</li>'}</ul>
@@ -363,7 +363,7 @@ export function startHost({ solo = false } = {}) {
     const prods = ps.filter(p => p.role === 'uretici').map(p => {
       const reg = BUSES[BUS_IDX[p.cfg.bus]].region, cf = techCF(p.cfg.tech, reg), r = showRes ? res.results[p.id] : null;
       return { p, avail: p.cfg.mw * cf, r };
-    }).sort((a, b) => a.p.cfg.offer - b.p.cfg.offer);
+    }).sort((a, b) => techMC(a.p.cfg.tech) - techMC(b.p.cfg.tech));
     const facts = ps.filter(p => p.role === 'fabrika').map(p => ({ p, r: showRes ? res.results[p.id] : null }))
       .sort((a, b) => (b.r ? b.r.served : b.p.cfg.mw) - (a.r ? a.r.served : a.p.cfg.mw));
     const mx = Math.max(1, ...prods.map(x => x.avail), ...facts.map(x => x.p.cfg.mw));
@@ -373,21 +373,21 @@ export function startHost({ solo = false } = {}) {
     const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
         <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} B${p.cfg.bus} · <span class="cash">${Math.round(cashOf(p))} M</span></small></div>
         <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
-        <div class="pr"><b>${tl(p.cfg.offer)}</b>${r ? `<small class="${r.profit < 0 ? 'bad' : 'ok'}">${(r.profit / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M</small>` : '<small>teklif</small>'}</div></li>`;
+        <div class="pr"><b>${r ? tl(r.lmp) : tl(techMC(p.cfg.tech))}</b>${r ? `<small class="${r.profit < 0 ? 'bad' : 'ok'}">kâr ${(r.profit / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M</small>` : '<small>maliyet</small>'}</div></li>`;
     const factRow = ({ p, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
         <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} B${p.cfg.bus} · <span class="cash">${Math.round(cashOf(p))} M</span></small></div>
         <div class="mw"><i class="cap dem" style="width:${100 * p.cfg.mw / mx}%"></i>${r ? `<i class="use dem" style="width:${100 * r.served / mx}%"></i>` : ''}<span>${r ? `${f1(r.served)}/${p.cfg.mw}` : p.cfg.mw} MW</span></div>
-        <div class="pr"><b>${r ? tl(r.lmp) : tl(p.cfg.bid)}</b><small class="${r && r.bill > r.budget ? 'bad' : ''}">${r ? `fatura ${(r.bill / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M` : SECTORS[p.cfg.sector].firm >= 1 ? 'kesilemez' : 'esnek teklif'}</small></div></li>`;
+        <div class="pr"><b>${r ? tl(r.lmp) : '—'}</b><small class="${r && r.bill > r.budget ? 'bad' : ''}">${r ? `fatura ${(r.bill / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} M` : 'fiyat sonuçta'}</small></div></li>`;
     const waiting = list().filter(p => !p.cfg && !p.out).length;
     $('#strip').innerHTML = `
-      <div class="sh"><b>Piyasa şeridi</b><small>${showRes ? 'Sonuç: MW ve TL/MWh' : 'Canlı teklifler'}${waiting ? ` · ${waiting} kişi seçiyor` : ''}</small></div>
+      <div class="sh"><b>Piyasa şeridi</b><small>${showRes ? 'Sonuç: MW ve TL/MWh' : 'Canlı seçimler'}${waiting ? ` · ${waiting} kişi seçiyor` : ''}</small></div>
       <div class="tot">
         <div><span>Arz</span><b>${showRes ? f1(totGen + res.importSlack) : f1(totAvail)} MW</b><small>${showRes ? `oyuncular ${f1(totGen)} + ithalat ${f1(res.importSlack)}` : 'kullanılabilir kapasite'}</small></div>
         <div><span>Talep</span><b>${showRes ? f1(totSrv + cityLoad) : f1(totDem + cityLoad)} MW</b><small>fabrikalar ${showRes ? f1(totSrv) : f1(totDem)} + şehir ${f1(cityLoad)}</small></div>
       </div>
-      <h4>⚡ Üretim <small>teklif sırasıyla (liyakat sırası)</small></h4>
+      <h4>⚡ Üretim <small>${showRes ? 'üretim MW, bara fiyatı, günlük kâr' : 'maliyet sırasıyla (liyakat sırası)'}</small></h4>
       <ul class="sl">${prods.map(prodRow).join('') || '<li class="empty">—</li>'}</ul>
-      <h4>🏭 Tüketim <small>${showRes ? 'karşılanan / istenen, bara fiyatı' : 'talep ve esnek teklif'}</small></h4>
+      <h4>🏭 Tüketim <small>${showRes ? 'karşılanan / istenen, bara fiyatı' : 'talep (MW)'}</small></h4>
       <ul class="sl">${facts.map(factRow).join('') || '<li class="empty">—</li>'}</ul>`;
     $('#strip').querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { const [k, id] = el.dataset.pick.split(':'); selected = { kind: k, id }; map.focus(k, id); renderDetails(); });
   }
@@ -425,7 +425,7 @@ export function startHost({ solo = false } = {}) {
         <div class="podium">
           ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${mm(cashOf(pl[i]))}</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
         </div>
-        <p>Sınıfın kurduğu denge, merkezi bir planlayıcının bulacağı optimuma göre günde <b>${mtl(res?.welfareLoss)}</b> refah kaybetti${res?.optCost > 0 ? ` (%${f1(100 * res.welfareLoss / res.optCost)})` : ''}. Bu fark, herkesin kendi çıkarını gözetmesinin bedeli: <b>anarşinin bedeli</b>.</p>
+        <p>Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Son turda şebekenin darboğaz maliyeti günde <b>${mtl(res?.congestionCost)}</b>.</p>
         <button id="finClose">Haritaya dön</button>
       </div>`;
       $('#finClose').onclick = () => { o.className = 'overlay'; };
@@ -503,7 +503,7 @@ export function startHost({ solo = false } = {}) {
       if (!p.cfg) html += '<p class="muted">Henüz ayar yapmadı.</p>';
       else if (p.role === 'uretici') html += rows([
         ['Konum', esc(busName(p.cfg.bus))],
-        ['Kurulu güç', `${p.cfg.mw} MW`], ['Teklif', `${tl(p.cfg.offer)} TL/MWh`], ['Marjinal maliyet', `${tl(techMC(p.cfg.tech))} TL/MWh`],
+        ['Kurulu güç', `${p.cfg.mw} MW`], ['Marjinal maliyet', `${tl(techMC(p.cfg.tech))} TL/MWh`],
         r && ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
         r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
         r && ['Gelir − değişken − sabit', `${mtl(r.revenue)} − ${mtl(r.varCost)} − ${mtl(r.fixed)}`],
@@ -517,7 +517,7 @@ export function startHost({ solo = false } = {}) {
       ]);
       else html += rows([
         ['Konum', esc(busName(p.cfg.bus))],
-        ['Talep', `${p.cfg.mw} MW (kesilemez %${Math.round(SECTORS[p.cfg.sector].firm * 100)})`], ['Esnek yük teklifi', `${tl(p.cfg.bid)} TL/MWh`],
+        ['Talep', `${p.cfg.mw} MW (kesilemez %${Math.round(SECTORS[p.cfg.sector].firm * 100)})`],
         r && ['Karşılanan', `<b>${f1(r.served)} MW</b> (${pct(r.ratio)})`],
         r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
         r && ['Fatura / bütçe', `${mtl(r.bill)} / ${mtl(r.budget)}`, r.bill > r.budget ? 'bad' : ''],
