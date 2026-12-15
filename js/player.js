@@ -182,7 +182,17 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const d = me.draft; const el = $('#businfo'); if (!el) return;
     if (!d?.bus) { el.innerHTML = '<p class="muted">Henüz yer seçmedin.</p>'; return; }
     const B = BUSES[BUS_IDX[d.bus]], R = REGIONS[B.region];
-    el.innerHTML = `<div class="businfo"><i style="background:${R.color}"></i><div><b>${esc(busName(B.id))}</b> · ${esc(R.name)}<small>${esc(R.desc)} Rüzgâr KF ${pct(R.wind)} · Güneş KF ${pct(R.solar)} · Arsa ×${R.land}</small></div></div>`;
+    // bu baranın şu anki adası: seçilmiş baralar arasından hatla ulaşılabilenler
+    const act = new Set((st?.players || []).filter(q => q.cfg?.bus && !q.out && q.id !== p.id).map(q => q.cfg.bus)); act.add(d.bus);
+    const reach = new Set([d.bus]); let grow = true;
+    while (grow) { grow = false; LINES.forEach(([f, t]) => { if (act.has(f) && act.has(t) && reach.has(f) !== reach.has(t)) { reach.add(f); reach.add(t); grow = true; } }); }
+    const other = p.role === 'fabrika' ? 'uretici' : 'fabrika';
+    const cnt = (st?.players || []).filter(q => q.id !== p.id && q.role === other && q.cfg?.bus && !q.out && reach.has(q.cfg.bus)).length;
+    const what = p.role === 'fabrika' ? 'santral' : 'fabrika';
+    const conn = cnt
+      ? `<p class="small ok">🔌 Şu an bu bölgeye hatla bağlı ${cnt} ${what} var.</p>`
+      : `<p class="small bad">⚠️ Şu an bu bölgeye hatla bağlı hiç ${what} yok. Hat sadece iki ucunda da oyuncu varsa çalışır; ${p.role === 'fabrika' ? 'kimse yakınına santral kurmazsa enerji alamazsın' : 'yakınında fabrika yoksa elektriğini satamazsın'}.</p>`;
+    el.innerHTML = `<div class="businfo"><i style="background:${R.color}"></i><div><b>${esc(busName(B.id))}</b> · ${esc(R.name)}<small>${esc(R.desc)} Rüzgâr KF ${pct(R.wind)} · Güneş KF ${pct(R.solar)} · Arsa ×${R.land}</small></div></div>${conn}`;
   }
   function renderSliders(p) {
     const el = $('#sliders'); if (!el) return;
@@ -238,6 +248,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   function updateLive() {
     renderConn();
     const p = myP(); if (!p || !st) return;
+    if (st.phase === 'setup' && me.draft?.bus) busInfo(p);
     const el = $('#okstate');
     if (el) {
       const okNow = p.ok && !okPending ? true : p.ok;

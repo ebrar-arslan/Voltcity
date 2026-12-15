@@ -449,6 +449,7 @@ export function runRound(players, opts = {}) {
     });
     to.sort((a, b) => b.mw - a.mw);
     results[p.id] = {
+      isolated: !facts.some(f => topo.comp[BUS_IDX[f.cfg.bus]] === topo.comp[n]),
       role: 'uretici', P, avail: g.pmax, mw: g.mw, lmp: price, revenue, varCost, fixed,
       profit: revenue - varCost - fixed, co2: P * TECHS[p.cfg.tech].co2 * HOURS,
       util: g.pmax > 0 ? P / g.pmax : 0, cf: g.cf, mc: g.mc, offer: g.cost, to, share,
@@ -468,6 +469,7 @@ export function runRound(players, opts = {}) {
     });
     from.sort((a, b) => b.mw - a.mw);
     results[p.id] = {
+      isolated: !gens.some(g => topo.comp[BUS_IDX[g.bus]] === topo.comp[n] && g.pmax > 0.1),
       role: 'fabrika', served: mw, req: p.cfg.mw, ratio: mw / p.cfg.mw, lmp: price, bill, value,
       profit: value - bill - penalty, penalty, budget: FACTORY_BUDGET * 1e6, from,
     };
