@@ -146,6 +146,27 @@ export function createMap(container, { onPick } = {}) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(-4, 0, 6); controls.enableDamping = true; controls.maxPolarAngle = 1.35; controls.minDistance = 20; controls.maxDistance = 190;
   controls.autoRotateSpeed = 0.4;
+  // harita gibi gezinme: sol tık/tek parmak kaydırır, sağ tık/iki parmak döndürür
+  controls.screenSpacePanning = false; controls.panSpeed = 1.2; controls.zoomToCursor = true;
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  controls.maxDistance = 230;
+  const keys = new Set();
+  window.addEventListener('keydown', e => { if (e.target.closest?.('input,textarea')) return; const k = e.key.toLowerCase(); if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k)) { keys.add(k); e.preventDefault(); } });
+  window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
+  const moveBy = v => { controls.target.add(v); camera.position.add(v); };
+  let fly = null; // {target, offset}
+  const VIEWS = {
+    tum: { t: [-6, 0, 6], d: [0, 92, 104] },
+    deniz: { t: [-50, 0, 2], d: [22, 52, 58] },
+    kiyi: { t: [-22, 0, 0], d: [0, 46, 52] },
+    sanayi: { t: [10, 0, -26], d: [0, 46, 52] },
+    sehir: { t: [8, 0, 18], d: [0, 44, 50] },
+    ova: { t: [10, 0, 46], d: [0, 40, 46] },
+    dag: { t: [48, 2, 16], d: [-30, 50, 56] },
+  };
+  function view(name) { const v = VIEWS[name]; if (!v) return; const t = new THREE.Vector3(...v.t); fly = { t, c: t.clone().add(new THREE.Vector3(...v.d)) }; }
   scene.add(new THREE.HemisphereLight('#d8ecff', '#5a7a3a', 1.7));
   const sun = new THREE.DirectionalLight('#ffe7b8', 2.6); sun.position.set(-60, 70, 50); scene.add(sun);
 
@@ -247,7 +268,7 @@ export function createMap(container, { onPick } = {}) {
     for (let i = 0; i < 1500 && ri < 90; i++) {
       const x = 30 + tr() * 34, z = -40 + tr() * 96, h = heightAt(x, z);
       if (h < 4 || BUSES.some(B => Math.hypot(B.x - x, B.z - z) < 7) || nearLine(x, z)) continue;
-      dm.position.set(x, h, z); dm.scale.set(0.8 + tr() * 2, 0.6 + tr() * 1.4, 0.8 + tr() * 2); dm.rotation.set(tr(), tr() * 6, 0); dm.updateMatrix(); rocks.setMatrixAt(ri++, dm.matrix);
+      dm.position.set(x, h, z); dm.scale.set(0.5 + tr() * 0.9, 0.4 + tr() * 0.7, 0.5 + tr() * 0.9); dm.rotation.set(tr(), tr() * 6, 0); dm.updateMatrix(); rocks.setMatrixAt(ri++, dm.matrix);
     }
     rocks.count = ri; scene.add(rocks); dm.rotation.set(0, 0, 0); dm.scale.set(1, 1, 1);
   }
@@ -517,7 +538,20 @@ export function createMap(container, { onPick } = {}) {
   let smokeT = 0;
   function frame() {
     const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
-    if (focusTarget) { controls.target.lerp(focusTarget, 0.08); if (controls.target.distanceTo(focusTarget) < 0.2) focusTarget = null; }
+    if (focusTarget) { const d = focusTarget.clone().sub(controls.target).multiplyScalar(0.1); moveBy(d); if (controls.target.distanceTo(focusTarget) < 0.2) focusTarget = null; }
+    if (fly) { controls.target.lerp(fly.t, 0.08); camera.position.lerp(fly.c, 0.08); if (camera.position.distanceTo(fly.c) < 0.3) fly = null; }
+    if (keys.size) {
+      const sp = dt * (25 + camera.position.distanceTo(controls.target) * 0.6);
+      const fwd = controls.target.clone().sub(camera.position); fwd.y = 0; fwd.normalize();
+      const right = new THREE.Vector3(-fwd.z, 0, fwd.x), v = new THREE.Vector3();
+      if (keys.has('w') || keys.has('arrowup')) v.add(fwd); if (keys.has('s') || keys.has('arrowdown')) v.sub(fwd);
+      if (keys.has('d') || keys.has('arrowright')) v.add(right); if (keys.has('a') || keys.has('arrowleft')) v.sub(right);
+      if (v.lengthSq()) { moveBy(v.normalize().multiplyScalar(sp)); fly = null; focusTarget = null; }
+      if (keys.has('q') || keys.has('e')) { const ang = (keys.has('q') ? 1 : -1) * dt * 1.2; const off = camera.position.clone().sub(controls.target); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), ang); camera.position.copy(controls.target).add(off); }
+    }
+    // haritanın dışına kaçmasın
+    const cl = new THREE.Vector3(Math.min(75, Math.max(-85, controls.target.x)), Math.min(8, Math.max(-1, controls.target.y)), Math.min(72, Math.max(-62, controls.target.z)));
+    if (!cl.equals(controls.target)) moveBy(cl.sub(controls.target));
     controls.update();
     if (fallTex) fallTex.offset.y = (fallTex.offset.y + dt * 1.2) % 1;
     clouds.forEach((c, i) => { c.position.x += dt * (0.6 + (i % 3) * 0.2); if (c.position.x > 220) c.position.x = -220; });
@@ -571,6 +605,7 @@ export function createMap(container, { onPick } = {}) {
   return {
     setPlayers, setResults, eliminate, focus, select, setLineScale,
     autoRotate(on) { controls.autoRotate = on; },
+    view,
   };
 }
 export function fmtTL(v) { return v == null ? '—' : Math.round(v).toLocaleString('tr-TR'); }

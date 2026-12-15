@@ -22,6 +22,7 @@ export function startHost({ solo = false } = {}) {
   let tab = 'players', selected = null, res = S.lastRes || null;
 
   const map = createMap($('#map'), { onPick: u => { selected = u; renderDetails(); } });
+  document.querySelectorAll('#views [data-v]').forEach(b => b.onclick = () => { map.autoRotate(false); map.view(b.dataset.v); });
 
   function freshState(solo) {
     const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVYZ'[Math.floor(Math.random() * 21)]).join('');
@@ -547,6 +548,7 @@ const HOST_HTML = `
   <div id="map"></div>
   <aside id="panel"></aside>
   <div id="details" class="details"></div>
+  <div id="views"><button data-v="tum">Tüm harita</button><button data-v="deniz">Açık deniz</button><button data-v="kiyi">Kıyı</button><button data-v="sanayi">Sanayi</button><button data-v="sehir">Şehir</button><button data-v="ova">Ova</button><button data-v="dag">Dağlar</button><small>Sol tık: kaydır · Sağ tık: döndür · Tekerlek: yakınlaş · WASD/oklar</small></div>
   <div id="legend"><span><i style="background:#22d3ee"></i>rahat</span><span><i style="background:#eab308"></i>%70+</span><span><i style="background:#ef4444"></i>dolu / darboğaz</span><span class="muted">Kalınlık = MW · Tıkla: detay</span></div>
 </main>
 <div id="overlay" class="overlay"></div>
