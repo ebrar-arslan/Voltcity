@@ -16,6 +16,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   const saveMe = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch {} };
   let st = null, net = null, conn = 'connecting', broker = brokerParam;
   let viewKey = '', joined = false;
+  let confirmed = false; // her açılışta ad ve karakter yeniden onaylanır
 
   document.body.innerHTML = `<div id="ph"><header><b>Voltaşehir</b><span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
 
@@ -44,7 +45,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const m = { ok: ['Bağlı', 'ok'], connecting: ['Bağlanıyor…', 'warn'], reconnect: ['Yeniden bağlanıyor…', 'warn'], offline: ['Bağlantı yok', 'bad'], error: ['Bağlantı hatası', 'bad'] }[conn] || ['…', 'warn'];
     const c = $('#conn'); c.className = 'pill ' + m[1]; c.textContent = m[0];
   }
-  function sendJoin() { if (me.name && net?.connected()) net.pub(room + '/up', { t: 'join', pid: me.pid, name: me.name, avatar: me.avatar }); }
+  function sendJoin() { if (confirmed && me.name && net?.connected()) net.pub(room + '/up', { t: 'join', pid: me.pid, name: me.name, avatar: me.avatar }); }
   setInterval(() => { if (me.name && (!myP() || Math.random() < 0.15)) sendJoin(); }, 4000);
   let cfgTimer = null;
   function sendCfg(ok = false) {
@@ -83,7 +84,9 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   function render() {
     const s = $('#screen');
     const p = myP();
-    if (!me.name || (!p && st && st.round >= 2)) {
+    // oyun ortasında yeniden bağlanan oyuncu kaldığı yerden devam eder
+    if (!confirmed && p && me.name && st && st.phase !== 'lobby') { confirmed = true; sendJoin(); }
+    if (!me.name || !confirmed || (!p && st && st.round >= 2)) {
       if (st && st.round >= 2 && me.name && !p) { s.innerHTML = `<div class="card center"><h2>Oyun ilerledi</h2><p>Eleme turları başladığı için yeni oyuncu alınmıyor. Sonuçları projeksiyondan izleyebilirsin.</p></div>`; return; }
       if (!AVATARS.includes(me.avatar)) me.avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
       s.innerHTML = `<div class="joinhero">
@@ -102,7 +105,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
         </form>`;
       $('#nm').oninput = e => { $('#jtag').textContent = e.target.value.trim() || 'Adın'; };
       $('#jf').querySelectorAll('[data-av]').forEach(b => { b.onclick = () => { me.avatar = b.dataset.av; $('#jav').textContent = me.avatar; $('#jav').parentElement.classList.remove('pop'); void $('#jav').offsetWidth; $('#jav').parentElement.classList.add('pop'); $('#jf').querySelectorAll('[data-av]').forEach(x => x.classList.toggle('on', x === b)); }; });
-      $('#jf').onsubmit = e => { e.preventDefault(); me.name = $('#nm').value.trim().slice(0, 16); if (!me.name) return; saveMe(); sendJoin(); render(); };
+      $('#jf').onsubmit = e => { e.preventDefault(); me.name = $('#nm').value.trim().slice(0, 16); if (!me.name) return; confirmed = true; saveMe(); sendJoin(); render(); };
       return;
     }
     if (!st || !p) { s.innerHTML = `<div class="card center"><div class="spin"></div><h2>Bağlanıyor…</h2><p class="muted">Projeksiyondaki ekranın açık olduğundan emin ol.</p></div>`; return; }
