@@ -518,14 +518,39 @@ export function createMap(container, { onPick } = {}) {
     const X = xSprite(); X.position.y = 4; o.g.add(X);
     o.anim.rotor = null; o.anim.smoke = null;
     if (!animate) { o.g.scale.y = 0.25; o.g.rotation.z = 0.35; return; }
-    o.collapseT = 0;
+    o.collapseT = 0; shakeT = 0.7;
+    // enkaz parçaları
+    for (let i = 0; i < 16; i++) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5), new THREE.MeshBasicMaterial({ color: i % 3 ? '#57534e' : '#a8a29e', transparent: true, opacity: 1 }));
+      d.position.copy(o.g.position).add(new THREE.Vector3(0, 2, 0));
+      d.userData.v = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 6, (Math.random() - 0.5) * 10); d.userData.life = 1.6; d.userData.g = true;
+      smokeGrp.add(d); smokes.push(d);
+    }
     // toz bulutu
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 40; i++) {
       const s = new THREE.Mesh(new THREE.SphereGeometry(0.35 + Math.random() * 0.4, 6, 5), new THREE.MeshBasicMaterial({ color: '#8b7d6b', transparent: true, opacity: 0.8 }));
       s.position.copy(o.g.position).add(new THREE.Vector3(0, 1, 0));
       s.userData.v = new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6); s.userData.life = 1.6;
       smokeGrp.add(s); smokes.push(s);
     }
+  }
+  // iflas sahnesi: sırayla her tesise yakınlaş, 1 sn'de yık, sonra eski görünüme dön
+  let shakeT = 0;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function eliminateSequence(ids) {
+    const back = { c: camera.position.clone(), t: controls.target.clone() };
+    const wasRot = controls.autoRotate; controls.autoRotate = false;
+    for (const id of ids) {
+      const o = playerObj.get(id); if (!o || o.collapsed) continue;
+      const p = o.g.position.clone();
+      fly = { t: p, c: p.clone().add(new THREE.Vector3(12, 15, 18)) };
+      await wait(1400);
+      collapse(o, true);
+      await wait(1300);
+    }
+    fly = { t: back.t, c: back.c };
+    await wait(1500);
+    controls.autoRotate = wasRot;
   }
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
 
@@ -657,6 +682,7 @@ export function createMap(container, { onPick } = {}) {
   function frame() {
     const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
     if (focusTarget) { const d = focusTarget.clone().sub(controls.target).multiplyScalar(0.1); moveBy(d); if (controls.target.distanceTo(focusTarget) < 0.2) focusTarget = null; }
+    if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); const k = shakeT * 0.5; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
     if (fly) { controls.target.lerp(fly.t, 0.08); camera.position.lerp(fly.c, 0.08); if (camera.position.distanceTo(fly.c) < 0.3) fly = null; }
     if (keys.size) {
       const sp = dt * (25 + camera.position.distanceTo(controls.target) * 0.6);
@@ -710,7 +736,7 @@ export function createMap(container, { onPick } = {}) {
         s.userData.v = new THREE.Vector3(0.6, 1.4, 0.2); s.userData.life = 2.5; smokeGrp.add(s); smokes.push(s);
       }
       if (o.collapseT !== undefined && o.collapseT < 1) {
-        o.collapseT = Math.min(1, o.collapseT + dt / 1.4);
+        o.collapseT = Math.min(1, o.collapseT + dt / 1.0);
         const e = 1 - (1 - o.collapseT) ** 3;
         o.g.scale.y = 1 - 0.75 * e; o.g.rotation.z = 0.35 * e;
         o.g.position.x += Math.sin(t * 60) * 0.04 * (1 - e);
@@ -719,7 +745,8 @@ export function createMap(container, { onPick } = {}) {
     if (smokeT > 0.25) smokeT = 0;
     for (let i = smokes.length - 1; i >= 0; i--) {
       const s = smokes[i]; s.userData.life -= dt;
-      s.position.addScaledVector(s.userData.v, dt); s.scale.multiplyScalar(1 + dt * 0.6);
+      if (s.userData.g) s.userData.v.y -= 18 * dt;
+      s.position.addScaledVector(s.userData.v, dt); if (!s.userData.g) s.scale.multiplyScalar(1 + dt * 0.6);
       s.material.opacity = Math.max(0, s.userData.life / 2.5) * 0.6;
       if (s.userData.life <= 0) { smokeGrp.remove(s); if (s.geometry !== puffGeo) s.geometry.dispose(); s.material.dispose(); smokes.splice(i, 1); }
     }
@@ -733,7 +760,7 @@ export function createMap(container, { onPick } = {}) {
   new ResizeObserver(resize).observe(container); resize();
   frame();
   return {
-    setPlayers, setResults, eliminate, focus, select, setLineScale, ping, setFaults,
+    setPlayers, setResults, eliminate, eliminateSequence, focus, select, setLineScale, ping, setFaults,
     autoRotate(on) { controls.autoRotate = on; },
     view,
   };

@@ -10,6 +10,7 @@ import {
 } from './common.js';
 
 const KEY = 'ee303grid-host';
+let pendingOut = new Set(); // yıkım sahnesi bitene kadar ayakta görünür
 const dn = p => `${p.avatar ? p.avatar + ' ' : ''}${p.name}`;
 const BOT_NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Can', 'Elif', 'Burak', 'Deniz', 'Selin', 'Emre', 'Ece', 'Kerem', 'Defne', 'Mert', 'İrem', 'Onur', 'Naz', 'Arda', 'Duru', 'Tolga', 'Yağmur', 'Kaan', 'Ada', 'Efe', 'Lara', 'Barış', 'Melis', 'Umut', 'Cansu', 'Ozan', 'Pelin'];
 
@@ -267,6 +268,7 @@ export function startHost({ solo = false } = {}) {
         if (p.cash < 0) { p.out = true; p.why = 'İflas etti: kasası eksiye düştü'; p.outRound = S.round; outs.push(p.id); }
       }
     });
+    pendingOut = new Set(outs);
     S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail, warn: r.warn }]));
     if (S.round === LAST_ROUND) {
       S.podium = ps.filter(p => !p.out).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
@@ -277,7 +279,12 @@ export function startHost({ solo = false } = {}) {
     tab = 'bottleneck';
     renderAll(); publish(true);
     if (outs.length) {
-      setTimeout(() => { map.eliminate(outs); toast(`${outs.length} tesis elendi!`, 'bad'); showEliminations(outs); }, 2600);
+      setTimeout(async () => {
+        toast(`💥 ${outs.length} tesis iflas etti!`, 'bad');
+        await map.eliminateSequence(outs);
+        pendingOut = new Set(); map.setPlayers(list());
+        showEliminations(outs);
+      }, 2200);
     }
   }
   function showFinal() {
@@ -296,7 +303,7 @@ export function startHost({ solo = false } = {}) {
   /* ------------------------------------------------ arayüz */
   function renderAll() {
     renderTop(); renderPanel(); renderStrip(); renderOverlay(); renderDetails();
-    map.setPlayers(list());
+    map.setPlayers(list().map(p => pendingOut.has(p.id) ? { ...p, out: false } : p));
     if (!res) map.setLineScale(previewScale(active()));
     map.autoRotate(S.phase === 'lobby');
   }
@@ -626,6 +633,7 @@ export function startHost({ solo = false } = {}) {
   renderAll();
   startNet(S.broker);
   window.addEventListener('beforeunload', save);
+  window.__ee303host = { get S() { return S; } }; // test kancası
 }
 
 const HOST_HTML = `
