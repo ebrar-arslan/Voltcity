@@ -523,34 +523,37 @@ export function createMap(container, { onPick } = {}) {
     for (let i = 0; i < 16; i++) {
       const d = new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5), new THREE.MeshBasicMaterial({ color: i % 3 ? '#57534e' : '#a8a29e', transparent: true, opacity: 1 }));
       d.position.copy(o.g.position).add(new THREE.Vector3(0, 2, 0));
-      d.userData.v = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 6, (Math.random() - 0.5) * 10); d.userData.life = 1.6; d.userData.g = true;
+      d.userData.v = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 6, (Math.random() - 0.5) * 10); d.userData.life = 2.8; d.userData.g = true;
       smokeGrp.add(d); smokes.push(d);
     }
     // toz bulutu
     for (let i = 0; i < 40; i++) {
       const s = new THREE.Mesh(new THREE.SphereGeometry(0.35 + Math.random() * 0.4, 6, 5), new THREE.MeshBasicMaterial({ color: '#8b7d6b', transparent: true, opacity: 0.8 }));
       s.position.copy(o.g.position).add(new THREE.Vector3(0, 1, 0));
-      s.userData.v = new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6); s.userData.life = 1.6;
+      s.userData.v = new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6); s.userData.life = 3.0;
       smokeGrp.add(s); smokes.push(s);
     }
   }
   // iflas sahnesi: sırayla her tesise yakınlaş, 1 sn'de yık, sonra eski görünüme dön
-  let shakeT = 0;
+  let shakeT = 0, sceneBusy = false;
+  const COLLAPSE_SEC = 2.5;
   const wait = ms => new Promise(r => setTimeout(r, ms));
   async function eliminateSequence(ids) {
     const back = { c: camera.position.clone(), t: controls.target.clone() };
     const wasRot = controls.autoRotate; controls.autoRotate = false;
+    sceneBusy = true; focusTarget = null; select(null);
     for (const id of ids) {
       const o = playerObj.get(id); if (!o || o.collapsed) continue;
       const p = o.g.position.clone();
       fly = { t: p, c: p.clone().add(new THREE.Vector3(12, 15, 18)) };
       await wait(1400);
+      focusTarget = null;
       collapse(o, true);
-      await wait(1300);
+      await wait(COLLAPSE_SEC * 1000 + 700);
     }
     fly = { t: back.t, c: back.c };
     await wait(1500);
-    controls.autoRotate = wasRot;
+    controls.autoRotate = wasRot; sceneBusy = false;
   }
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
 
@@ -662,7 +665,7 @@ export function createMap(container, { onPick } = {}) {
     if (kind === 'bus') { const B = BUSES[BUS_IDX[id]]; p = new THREE.Vector3(B.x, busTop(B), B.z); }
     if (kind === 'line') p = lineObj[id].curve.getPoint(0.5);
     if (kind === 'player') { const o = playerObj.get(id); if (o) p = o.g.position.clone(); }
-    if (p) { focusTarget = p; select({ kind, id }); }
+    if (p && !sceneBusy) { focusTarget = p; select({ kind, id }); }
   }
   let focusTarget = null;
   // "beni göster": oyuncunun tesisine kamera + yanıp sönen halka
@@ -736,7 +739,7 @@ export function createMap(container, { onPick } = {}) {
         s.userData.v = new THREE.Vector3(0.6, 1.4, 0.2); s.userData.life = 2.5; smokeGrp.add(s); smokes.push(s);
       }
       if (o.collapseT !== undefined && o.collapseT < 1) {
-        o.collapseT = Math.min(1, o.collapseT + dt / 1.0);
+        o.collapseT = Math.min(1, o.collapseT + dt / COLLAPSE_SEC);
         const e = 1 - (1 - o.collapseT) ** 3;
         o.g.scale.y = 1 - 0.75 * e; o.g.rotation.z = 0.35 * e;
         o.g.position.x += Math.sin(t * 60) * 0.04 * (1 - e);
