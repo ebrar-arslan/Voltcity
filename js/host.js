@@ -3,7 +3,9 @@ import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW, offerOf } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { makeCrisis, CRISIS as KC } from './freq.js';
+import { buildCrisisOverlay, alarm, clunk, chime } from './crisis.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, CRISIS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -23,6 +25,7 @@ export function startHost({ solo = false } = {}) {
   let S = null;
   try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
   if (!S || S.v !== 4 || (S.solo !== solo)) S = freshState(solo);
+  if (S.phase === 'crisis') { S.phase = S.crisisPrev || 'setup'; S.crisis = null; }
   let net = null, netStatus = solo ? 'solo' : 'connecting';
   let tab = 'players', selected = null, res = S.lastRes || null;
 
@@ -86,7 +89,7 @@ export function startHost({ solo = false } = {}) {
     const out = {
       room: S.room, phase: S.phase, round: S.round, t: Date.now(),
       players: list().map(p => ({ id: p.id, name: p.name, avatar: p.avatar, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
-      podium: S.podium, scale: previewScale(active()), faults: S.faults || [],
+      podium: S.podium, scale: previewScale(active()), faults: S.faults || [], crisis: S.crisis || null,
     };
     if (res && S.phase !== 'setup') {
       out.sys = {
@@ -127,6 +130,8 @@ export function startHost({ solo = false } = {}) {
       if (!cfg) return;
       p.cfg = cfg; p.ok = !!d.ok; p.auto = false; p.seen = Date.now();
       renderAll(); publish();
+    } else if (d.t === 'res') {
+      crisisTap(pid, Number(d.n));
     } else if (d.t === 'ping') {
       const p = S.players[pid];
       if (!p?.cfg) return;
@@ -239,10 +244,101 @@ export function startHost({ solo = false } = {}) {
     if (prevR && (prevR.fail?.length || prevR.warn?.length)) return Math.random() < 0.5 ? fresh : { ...c, mw: Math.max(p.role === 'uretici' ? 20 : 10, c.mw - 10) };
     return Math.random() < 0.3 ? fresh : c;
   }
+  /* ------------------------------------------------ frekans krizi */
+  let kr = null; // canlı kriz
+  function sendKr(final = false) {
+    if (!kr) return;
+    const s = kr.sim;
+    const msg = { room: S.room, f: +s.f.toFixed(3), t: +s.t.toFixed(2), dur: KC.simDur, nadir: +s.nadir.toFixed(3), stage: s.stage, open: kr.open,
+      need: +kr.need().toFixed(1), res: Object.fromEntries(Object.entries(kr.res).map(([k, v]) => [k, +v.toFixed(1)])), shed: kr.shed, done: final, pay: final ? kr.pay : null, sum: final ? kr.sum : null };
+    if (phoneFrame) phoneFrame.contentWindow?.postMessage({ ee303: 'kr', data: { ...msg, room: 'SOLO' } }, '*');
+    if (!solo && net) net.pub(S.room + '/kr', msg);
+  }
+  function crisisTap(pid, n) {
+    const p = S.players[pid];
+    if (!kr || !kr.open || !p || p.out || p.role !== 'uretici' || pid === kr.trip || !kr.head[pid]) return;
+    n = Math.floor(n); if (!(n >= 1 && n <= KC.taps) || n <= (kr.taps[pid] || 0)) return;
+    const want = kr.head[pid] / KC.taps * (n - (kr.taps[pid] || 0));
+    const got = Math.min(want, kr.need());
+    kr.taps[pid] = n;
+    if (got <= 0.05) return;
+    const sec = (performance.now() - kr.t0) / 1000;
+    if (kr.first[pid] == null) kr.first[pid] = sec;
+    kr.res[pid] = (kr.res[pid] || 0) + got;
+    kr.feed.push({ key: pid + ':' + n, name: p.name, avatar: p.avatar, mw: got, sec });
+    sendKr();
+  }
+  async function runCrisis(ps) {
+    if (kr) return;
+    const prods = ps.filter(p => p.role === 'uretici' && p.cfg?.mw), facs = ps.filter(p => p.role === 'fabrika' && p.cfg?.mw);
+    if (prods.length < 2 || !facs.length) { toast('Frekans krizi için en az 2 üretici ve 1 fabrika gerekli', 'bad'); return; }
+    const demand = facs.reduce((a, p) => a + p.cfg.mw, 0);
+    // düşen santral: en büyük üç santralden biri
+    const big = [...prods].sort((a, b) => b.cfg.mw - a.cfg.mw).slice(0, 3);
+    const trip = big[Math.floor(Math.random() * big.length)];
+    const sim = makeCrisis(demand, trip.cfg.mw);
+    // yük atma sırası: fabrikalar karışık sırayla, her kademe talebin ~%10'u
+    const order = [...facs].sort(() => Math.random() - 0.5);
+    const head = {}; prods.forEach(p => { if (p !== trip) head[p.id] = p.cfg.mw * KC.headroom; });
+    kr = { trip: trip.id, sim, t0: performance.now(), open: true, res: {}, first: {}, taps: {}, feed: [], shed: [], head, pay: null, sum: null };
+    kr.need = () => Math.max(0, sim.lossMW - sim.shed * sim.S - Object.values(kr.res).reduce((a, v) => a + v, 0));
+    sim.onShed = k => {
+      const target = KC.ufls[k].shed * demand; let cum = 0; const ids = [];
+      while (order.length && (cum < target * 0.75 || !ids.length)) { const f = order.shift(); ids.push(f.id); cum += f.cfg.mw; }
+      kr.shed.push(...ids); map.crisisShed(ids); clunk();
+      toast(`🌑 ${KC.ufls[k].f.toLocaleString('tr-TR')} Hz altı: ${ids.map(id => S.players[id].name).join(', ')} yükü atıldı!`, 'bad');
+      sendKr();
+    };
+    S.crisisPrev = S.phase; S.phase = 'crisis';
+    S.crisis = { trip: trip.id, lossMW: +sim.lossMW.toFixed(1), head: Object.fromEntries(Object.entries(head).map(([k, v]) => [k, +v.toFixed(2)])), taps: KC.taps, slow: KC.slow, dur: KC.simDur };
+    renderAll(); publish(true);
+    map.autoRotate(false); map.view('tum');
+    map.crisisTrip(trip.id); alarm();
+    const ui = buildCrisisOverlay($('#map'), { tripLabel: `${dn(trip)} · ${typeLabel(trip)} santrali`, lossMW: sim.lossMW });
+    // botlar: çoğu birkaç saniye içinde tepki verir
+    prods.filter(p => p.bot && p !== trip).forEach(p => {
+      if (Math.random() < 0.18) return;
+      const d0 = 2500 + Math.random() * 6000, n = 1 + Math.floor(Math.random() * KC.taps);
+      for (let i = 1; i <= n; i++) setTimeout(() => crisisTap(p.id, i), d0 + (i - 1) * (300 + Math.random() * 400));
+    });
+    await new Promise(done => {
+      let last = performance.now(), lastSend = 0;
+      const loop = () => {
+        const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+        sim.step(dt / KC.slow, Object.values(kr.res).reduce((a, v) => a + v, 0));
+        ui.update(sim, { feed: kr.feed, res: kr.res, need: kr.need() });
+        if (now - lastSend > 300) { lastSend = now; sendKr(); }
+        if (sim.t >= KC.simDur) return done();
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+    kr.open = false;
+    // ödemeler: rezerv MW başına + hız bonusu; yükü atılan fabrikalar üretim kaybı öder
+    const money = S.round >= 2, pay = {};
+    Object.entries(kr.res).forEach(([id, mw]) => { const sec = kr.first[id]; pay[id] = mw * KC.payPerMW + (sec < 3 ? KC.fastBonus : sec < 5 ? KC.fastBonus / 2 : 0); });
+    kr.shed.forEach(id => { pay[id] = -KC.shedPenalty; });
+    if (money) {
+      Object.entries(pay).forEach(([id, v]) => { const p = S.players[id]; if (!p) return; p.cash = cashOf(p) + v; (p.ledger ||= []).push({ round: S.round, crisis: v, cash: p.cash }); });
+      S.crisisPay = { round: S.round, pay };
+    }
+    const top = Object.keys(kr.first).sort((a, b) => kr.first[a] - kr.first[b]).slice(0, 3)
+      .map(id => ({ name: S.players[id].name, avatar: S.players[id].avatar, sec: kr.first[id], mw: kr.res[id], pay: pay[id] || 0 }));
+    kr.pay = Object.fromEntries(Object.entries(pay).map(([k, v]) => [k, +v.toFixed(2)]));
+    kr.sum = { nadir: +sim.nadir.toFixed(2), stages: sim.stage, shedCount: kr.shed.length, resMW: Object.values(kr.res).reduce((a, v) => a + v, 0), money, first: Object.fromEntries(Object.entries(kr.first).map(([k, v]) => [k, +v.toFixed(1)])) };
+    sendKr(true);
+    if (sim.stage === 0) { chime(); confetti(); }
+    await ui.finish({ ...kr.sum, top });
+    map.crisisEnd();
+    S.phase = S.crisisPrev || 'setup'; S.crisis = null; kr = null;
+    renderAll(); publish(true);
+  }
+
   async function compute() {
     const ps = active();
     ps.forEach(p => { if (!p.cfg) { p.cfg = botConfig(p.role, undefined, undefined, takenBy(p)); p.auto = true; } p.ok = true; });
     if (!ps.length) { toast('Hesaplanacak oyuncu yok'); return; }
+    if (CRISIS_AT[S.round] && S.crisisDone !== S.round) { S.crisisDone = S.round; await runCrisis(ps); }
     S.phase = 'computing'; renderAll(); publish(true);
     showComputing();
     await new Promise(r => setTimeout(r, 400));
@@ -261,6 +357,7 @@ export function startHost({ solo = false } = {}) {
       const delta = r.profit * PERIOD_DAYS / 1e6;
       r.cashBefore = cashOf(p); r.land = land; r.delta = delta; r.cashAfter = r.cashBefore - land + delta;
       r.practice = S.round === 1;
+      r.crisis = S.crisisPay?.round === S.round ? (S.crisisPay.pay[p.id] || 0) : 0;
       r.fail = r.cashAfter < 0 ? [`İflas: kasa ${mm(r.cashAfter)}`] : [];
       if (S.round >= 2) {
         p.cash = r.cashAfter;
@@ -321,6 +418,7 @@ export function startHost({ solo = false } = {}) {
   function phaseText() {
     if (S.phase === 'setup') { const a = active(); return `Ayarlar: ${a.filter(p => p.ok).length}/${a.length} onayladı`; }
     if (S.phase === 'computing') return 'Hesaplanıyor…';
+    if (S.phase === 'crisis') return '⚠ Frekans krizi!';
     if (S.phase === 'results') return 'Sonuçlar';
     if (S.phase === 'final') return 'Final';
     return '';
@@ -607,6 +705,7 @@ export function startHost({ solo = false } = {}) {
       <button id="mBroker">Başka sunucuya geç</button>
       <button id="mTest">Bu bilgisayarda test telefonu aç</button>` : ''}
       ${S.phase === 'setup' ? '<button id="mBack">Turu yeniden başlat (ayarları sıfırla)</button>' : ''}
+      ${(S.phase === 'setup' || S.phase === 'results') && !kr ? '<button id="mCrisis">⚡ Frekans krizini şimdi başlat</button>' : ''}
       <button id="mStrip">${showStrip ? 'Piyasa şeridini gizle' : 'Piyasa şeridini göster (kim ne kadar üretiyor/tüketiyor)'}</button>
       <button id="mReset">Yeni oyun (her şeyi sil)</button>
       <button id="mHome">Ana sayfa</button>
@@ -615,6 +714,7 @@ export function startHost({ solo = false } = {}) {
     $('#mClose').onclick = close;
     $('#mStrip').onclick = () => { showStrip = !showStrip; localStorage.setItem('ee303grid-strip', showStrip ? '1' : '0'); applyStrip(); close(); map.resize?.(); window.dispatchEvent(new Event('resize')); };
     $('#mReset').onclick = () => { close(); resetGame(); };
+    $('#mCrisis') && ($('#mCrisis').onclick = () => { close(); runCrisis(active().filter(p => p.cfg)); });
     $('#mHome').onclick = () => { location.href = location.pathname; if (location.hash) { location.hash = ''; } };
     $('#mBroker') && ($('#mBroker').onclick = () => { close(); S.broker = (S.broker + 1) % BROKERS.length; startNet(S.broker); renderOverlay(); });
     $('#mTest') && ($('#mTest').onclick = () => { window.open(joinUrl() + '&test=' + Math.random().toString(36).slice(2, 6), '_blank'); close(); });

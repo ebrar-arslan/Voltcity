@@ -24,7 +24,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     if (local) {
       // solo prova: sunucu ekranıyla aynı sayfada, mesajlar doğrudan ana pencereye gider
       net = { connected: () => true, pub: (topic, data) => { window.parent.postMessage({ ee303: 'up', data }, '*'); return true; }, end() {} };
-      window.addEventListener('message', e => { if (e.source === window.parent && e.data?.ee303 === 'st' && e.data.data?.room === room) { st = e.data.data; onState(); } });
+      window.addEventListener('message', e => { if (e.source === window.parent && e.data?.ee303 === 'st' && e.data.data?.room === room) { st = e.data.data; onState(); } if (e.source === window.parent && e.data?.ee303 === 'kr' && e.data.data?.room === room) onKr(e.data.data); });
       conn = 'ok'; renderConn(); render(); sendJoin();
       window.parent.postMessage({ ee303: 'hello' }, '*');
       return;
@@ -35,9 +35,9 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       if (broker < 0) { $('#screen').innerHTML = `<div class="card center"><h2>Oda bulunamadı</h2><p>Kodu kontrol et ya da projeksiyondaki QR kodu okut.</p><a class="btn" href="${location.pathname}">Geri</a></div>`; return; }
     }
     net = connect(broker, {
-      subs: [room + '/st'],
+      subs: [room + '/st', room + '/kr'],
       onStatus: s => { conn = s; renderConn(); if (s === 'ok') sendJoin(); },
-      onMessage: (t, d) => { if (t === room + '/st' && d.room === room) { st = d; onState(); } },
+      onMessage: (t, d) => { if (t === room + '/st' && d.room === room) { st = d; onState(); } if (t === room + '/kr' && d.room === room) onKr(d); },
     });
     render();
   }
@@ -110,6 +110,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     }
     if (!st || !p) { s.innerHTML = `<div class="card center"><div class="spin"></div><h2>Bağlanıyor…</h2><p class="muted">Projeksiyondaki ekranın açık olduğundan emin ol.</p></div>`; return; }
     if (st.phase === 'lobby') return renderRole(p);
+    if (st.phase === 'crisis') return renderCrisis(p);
     if (p.out && st.phase !== 'results' && st.phase !== 'final') return renderOut(p);
     if (st.phase === 'setup') return renderSetup(p);
     if (st.phase === 'computing') { s.innerHTML = `<div class="card center"><div class="spin"></div><h2>Hesaplanıyor…</h2><p>Ekonomik dağıtım, Newton-Raphson güç akışı ve akış izleme çalışıyor. <b>Projeksiyona bak!</b></p></div>`; return; }
@@ -311,6 +312,63 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     }
   }
 
+  /* ------------------------------------------------ frekans krizi */
+  let krs = null, myTaps = 0, wasShed = false;
+  const fz = v => (v ?? 50).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function renderCrisis(p) {
+    const s = $('#screen'), c = st.crisis || {};
+    myTaps = 0; wasShed = false; onKr.scrolled = false;
+    const trip = st.players.find(q => q.id === c.trip);
+    const head = c.head?.[p.id] || 0;
+    let body;
+    if (p.out) body = `<p class="klead">Seyirci olarak izliyorsun. Projeksiyona bak!</p>`;
+    else if (p.id === c.trip) body = `<div class="kbig">🔥</div><h3 class="center">Santralin devre dışı kaldı!</h3><p class="klead">Türbin koruması açtı, şebekeden birden <b>${f1(c.lossMW)} MW</b> kayboldu. Diğer üreticiler açığı kapatmaya çalışıyor. Bu senin suçun değil, kasan etkilenmez.</p>`;
+    else if (p.role === 'uretici' && head > 0) body = `<p class="klead">${trip ? '<b>' + esc(trip.name) + '</b> adlı oyuncunun santrali' : 'Bir santral'} düştü, şebekeden <b>${f1(c.lossMW)} MW</b> kayboldu! Rezerv ver, şehri karanlıktan kurtar. <b>İlk 3 saniyede basan bonus alır.</b></p>
+      <button id="kbtn" class="kbtn"><b>⚡ REZERV VER</b><span>+${f1(head / c.taps)} MW</span></button>
+      <div class="kdots" id="kdots">${'<i></i>'.repeat(c.taps)}</div><p id="kmine" class="center">Henüz rezerv vermedin. ${c.taps} kez basabilirsin.</p>`;
+    else body = `<p class="klead">${trip ? '<b>' + esc(trip.name) + '</b> adlı oyuncunun santrali' : 'Bir santral'} düştü, frekans düşüyor! Üreticiler telefonlarından rezerv veriyor. Frekans <b>49,0 Hz</b>'in altına inerse fabrikalar sırayla kapatılır.</p><div id="klight" class="klight">💡 Işıkların yanıyor</div>`;
+    s.innerHTML = `<div class="kphone" id="kph"><div class="ktag">⚠ FREKANS KRİZİ</div><div class="kfreq"><span id="kpf">50,00</span><small>Hz</small></div><div class="kpbar"><i id="kpt"></i></div><p id="kneedp" class="center small"></p>${body}<div id="kres"></div></div>`;
+    s.scrollTop = 0; window.scrollTo(0, 0); document.querySelector('#ph')?.scrollTo?.(0, 0);
+    navigator.vibrate?.([300, 120, 300, 120, 300]);
+    const b = $('#kbtn');
+    if (b) b.onclick = () => {
+      if (myTaps >= c.taps || (krs && (!krs.open || krs.need <= 0.05))) return;
+      myTaps++;
+      net?.pub(room + '/up', { t: 'res', pid: me.pid, n: myTaps });
+      navigator.vibrate?.(40);
+      b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
+      $('#kdots').querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < myTaps));
+      if (myTaps >= c.taps) b.disabled = true;
+    };
+    if (krs) onKr(krs);
+  }
+  function onKr(d) {
+    krs = d;
+    if (st?.phase !== 'crisis' || !$('#kph')) return;
+    const f = d.f;
+    $('#kpf').textContent = fz(f);
+    $('#kph').className = 'kphone ' + (f >= 49.8 ? 'ok' : f >= 49.0 ? 'warn' : 'bad');
+    $('#kpt').style.width = `${Math.min(100, 100 * d.t / (d.dur || 5))}%`;
+    $('#kneedp').textContent = d.done ? '' : d.need > 0.05 ? `Kalan açık: ${f1(d.need)} MW` : ((d.shed || []).length ? 'Açık kapandı (yük atıldı)' : 'Açık kapandı, rezerv ihtiyacı doldu ✓');
+    const mine = d.res?.[me.pid];
+    if ($('#kmine') && mine) $('#kmine').innerHTML = `Verdiğin rezerv: <b>${f1(mine)} MW</b>`;
+    if ($('#kbtn') && (!d.open || d.need <= 0.05)) $('#kbtn').disabled = true;
+    const shed = (d.shed || []).includes(me.pid);
+    const L = $('#klight');
+    if (L) { L.className = 'klight' + (shed ? ' off' : ''); L.textContent = shed ? '🌑 Fabrikanın yükü atıldı, ışıklar söndü!' : '💡 Işıkların yanıyor'; }
+    if (shed && !wasShed) { wasShed = true; navigator.vibrate?.([600]); }
+    if (d.done && d.sum) {
+      if ($('#kbtn')) { $('#kbtn').remove(); $('#kdots')?.remove(); }
+      const pay = d.pay?.[me.pid], sec = d.sum.first?.[me.pid];
+      const okk = d.sum.stages === 0;
+      $('#kres').innerHTML = `<div class="card ${okk ? 'okc' : 'badc'}"><h3>${okk ? '✅ Frekans kurtarıldı!' : '⚠ Yük atıldı'}</h3>
+        <p>En düşük frekans <b>${fz(d.sum.nadir)} Hz</b>.${sec != null ? ` Sen <b>${f1(sec)} saniyede</b> tepki verdin.` : ''}</p>
+        ${pay ? `<p class="big ${pay > 0 ? 'ok' : 'bad'}">${pay > 0 ? '+' : ''}${mm(pay)}</p>` : ''}
+        <p class="muted small">${d.sum.money ? 'Kasana işlendi.' : 'Antrenman turu: para işlenmedi.'} Projeksiyona bak!</p></div>`;
+      if (!onKr.scrolled) { onKr.scrolled = true; $('#kres').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    }
+  }
+
   /* ------------------------------------------------ sonuç ekranı */
   function renderResults(p) {
     const r = st.res?.[p.id];
@@ -324,7 +382,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const justOut = p.out && p.outRound === st.round;
     const risk = st.round === 1 && r.fail.length;
     const head = justOut ? `<div class="banner bad">💥 İFLAS ETTİN: ${esc(p.why)}</div>` : risk ? `<div class="banner warn">⚠️ Gerçek tur olsaydı iflas ederdin (kasa ${mm(r.cashAfter)}).</div>` : st.round >= 2 ? `<div class="banner ok">✅ Ayaktasın! Kasan: ${mm(r.cashAfter)}</div>` : '<div class="banner ok">✅ Antrenman turu: kasan değişmedi</div>';
-    const wallet = `<div class="card"><h3>💰 Kasa ${r.practice ? '<span class="tag">antrenman: olsaydı</span>' : ''}</h3>${rows([['Tur başı kasa', mm(r.cashBefore)], r.land && ['Arsa bedeli', '−' + mm(r.land), 'bad'], ['Bu turun kâr/zararı (' + PERIOD_DAYS + ' gün)', (r.delta >= 0 ? '+' : '') + mm(r.delta), r.delta < 0 ? 'bad' : 'ok'], r.penalty > 0 && ['…içindeki üretim kaybı cezası', mtl(r.penalty * PERIOD_DAYS)], ['Tur sonu kasa', `<b>${mm(r.cashAfter)}</b>`, r.cashAfter < 0 ? 'bad' : '']])}</div>`;
+    const wallet = `<div class="card"><h3>💰 Kasa ${r.practice ? '<span class="tag">antrenman: olsaydı</span>' : ''}</h3>${rows([r.crisis && ['…içindeki frekans krizi ' + (r.crisis > 0 ? 'ödülü' : 'kaybı'), (r.crisis > 0 ? '+' : '') + mm(r.crisis), r.crisis > 0 ? 'ok' : 'bad'], ['Tur başı kasa', mm(r.cashBefore)], r.land && ['Arsa bedeli', '−' + mm(r.land), 'bad'], ['Bu turun kâr/zararı (' + PERIOD_DAYS + ' gün)', (r.delta >= 0 ? '+' : '') + mm(r.delta), r.delta < 0 ? 'bad' : 'ok'], r.penalty > 0 && ['…içindeki üretim kaybı cezası', mtl(r.penalty * PERIOD_DAYS)], ['Tur sonu kasa', `<b>${mm(r.cashAfter)}</b>`, r.cashAfter < 0 ? 'bad' : '']])}</div>`;
     const body = p.role === 'uretici' ? rows([
       ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
       ['Baranın fiyatı (LMP)', `<b>${tl(r.lmp)} TL/MWh</b>`],

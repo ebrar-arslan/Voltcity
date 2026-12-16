@@ -557,6 +557,36 @@ export function createMap(container, { onPick } = {}) {
   }
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
 
+  /* frekans krizi: düşen santral kırmızı yanıp söner, yükü atılan fabrikalar kararır */
+  const crisisGrp = new THREE.Group(); scene.add(crisisGrp);
+  const crisisFx = []; const darkened = new Map();
+  function crisisTrip(id) {
+    const o = playerObj.get(id); if (!o) return;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.4, 8, 40), new THREE.MeshBasicMaterial({ color: '#ff1f1f', transparent: true, depthTest: false }));
+    ring.rotation.x = Math.PI / 2; ring.position.copy(o.g.position).add(new THREE.Vector3(0, 0.5, 0)); ring.renderOrder = 11;
+    const sp = textSprite('⚠ DEVRE DIŞI', { size: 40, color: '#fff', bg: 'rgba(220,20,20,.97)', border: '#fde047', scale: 1.4 });
+    sp.position.copy(o.g.position).add(new THREE.Vector3(0, 11, 0)); sp.renderOrder = 12;
+    crisisGrp.add(ring, sp); crisisFx.push({ ring, sp, y: sp.position.y });
+    o.anim.rotorWas = o.anim.rotor; o.anim.rotor = null; shakeT = 0.5;
+  }
+  function crisisShed(ids) {
+    ids.forEach(id => {
+      const o = playerObj.get(id); if (!o || darkened.has(id)) return;
+      const mats = [];
+      o.g.traverse(m => { if (m.isMesh && m.material?.color) { mats.push([m, m.material]); m.material = m.material.clone(); m.material.color.lerp(new THREE.Color('#05070d'), 0.82); if (m.material.emissive) m.material.emissive.set('#000'); } });
+      const sp = textSprite('🌑 YÜK ATILDI', { size: 34, color: '#fde68a', bg: 'rgba(10,12,20,.95)', border: '#f59e0b', scale: 1.1 });
+      sp.position.copy(o.g.position).add(new THREE.Vector3(0, 9, 0)); sp.renderOrder = 12; crisisGrp.add(sp);
+      darkened.set(id, mats);
+    });
+  }
+  function crisisEnd() {
+    while (crisisGrp.children.length) crisisGrp.remove(crisisGrp.children[0]);
+    crisisFx.length = 0;
+    darkened.forEach(mats => mats.forEach(([m, mat]) => { m.material = mat; }));
+    darkened.clear();
+    playerObj.forEach(o => { if (o.anim.rotorWas) { o.anim.rotor = o.anim.rotorWas; o.anim.rotorWas = null; } });
+  }
+
   /* arızalı hatlar: kırmızı kesik çizgi + uyarı */
   let faultSet = new Set(); const faultFx = [];
   const faultGrp = new THREE.Group(); scene.add(faultGrp);
@@ -722,6 +752,7 @@ export function createMap(container, { onPick } = {}) {
     const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
     busObj.forEach(B => { if (B.grow < 1) { B.grow = Math.min(1, B.grow + dt * 1.6); B.full.scale.setScalar(Math.max(0.01, back(B.grow))); } });
     lineObj.forEach(L => { if (L.grow < 1) { L.grow = Math.min(1, L.grow + dt * 1.2); L.grp.scale.y = L.grow; } });
+    crisisFx.forEach(F => { const k = 1 + 0.35 * Math.sin(t * 9); F.ring.scale.setScalar(k); F.ring.material.opacity = 0.55 + 0.45 * Math.sin(t * 9); F.sp.position.y = F.y + Math.sin(t * 5) * 0.4; });
     faultFx.forEach(F => {
       const k = 0.5 + 0.5 * Math.sin(t * 7);
       F.mat.opacity = 0.45 + 0.5 * k;
@@ -763,7 +794,7 @@ export function createMap(container, { onPick } = {}) {
   new ResizeObserver(resize).observe(container); resize();
   frame();
   return {
-    setPlayers, setResults, eliminate, eliminateSequence, focus, select, setLineScale, ping, setFaults,
+    setPlayers, setResults, eliminate, eliminateSequence, focus, select, setLineScale, ping, setFaults, crisisTrip, crisisShed, crisisEnd,
     autoRotate(on) { controls.autoRotate = on; },
     view,
   };

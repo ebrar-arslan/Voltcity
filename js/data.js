@@ -171,3 +171,5 @@ export function lineFeeFor(role, bus, players, selfId) {
 export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', '🦄', '🐧', '🐵', '🐰', '🐻', '🐶', '🐱', '🐲', '🦉', '🐢', '🦋', '🐝', '🦈', '🐳', '🦩', '🐺', '🦔'];
 // harita renkleri: parlak ve birbirinden çok farklı
 export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
+// frekans krizi bu turlarda 'Hesapla'dan önce kendiliğinden çıkar (sürpriz)
+export const CRISIS_AT = { 3: true, 5: true };
