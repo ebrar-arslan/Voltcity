@@ -107,8 +107,8 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const prod = p.role === 'uretici';
     $('#screen').innerHTML = `<div class="card role ${p.role}">
       <div class="big">${prod ? '⚡' : '🏭'}</div>
-      <h2>Merhaba ${esc(p.name)}, sen bir <b>${prod ? 'ÜRETİCİ' : 'FABRİKA'}</b>sın</h2>
-      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, büyüklüğünü ve teklif fiyatını sen seçeceksin. Ucuz teklif önce çalışır. Herkes ${START_CASH} M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Herkes ${START_CASH} M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.'}</p>
+      <h2>Merhaba ${esc(p.name)}, sen bir <b>${prod ? 'ÜRETİCİSİN' : 'FABRİKASIN'}</b></h2>
+      <p>${prod ? 'Bir santral kuracaksın: teknolojini, yerini, büyüklüğünü ve teklif fiyatını sen seçeceksin. Ucuz teklif önce çalışır. Herkes ' + START_CASH + ' M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.' : 'Bir fabrika işleteceksin: sektörünü, yerini ve ne kadar güç çekeceğini sen seçeceksin. Herkes ' + START_CASH + ' M TL kasayla başlar. Arsanı kasandan ödersin, her turun kârı ya da zararı kasana eklenir. Kasan eksiye düşerse iflas edip elenirsin. Sonunda en çok parası olan kazanır.'}</p>
       <p class="muted">Oyun başlamayı bekliyor… Projeksiyona bak.</p></div>`;
   }
   function renderOut(p) {
