@@ -528,18 +528,31 @@ export function createMap(container, { onPick } = {}) {
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
 
   /* arızalı hatlar: kırmızı kesik çizgi + uyarı */
-  let faultSet = new Set();
+  let faultSet = new Set(); const faultFx = [];
   const faultGrp = new THREE.Group(); scene.add(faultGrp);
   function setFaults(list) {
     faultSet = new Set(list || []);
     while (faultGrp.children.length) faultGrp.remove(faultGrp.children[0]);
+    faultFx.length = 0;
     faultSet.forEach(l => {
       const L = lineObj[l];
-      const geo = new THREE.BufferGeometry().setFromPoints(L.curve.getSpacedPoints(60));
-      const ln = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: '#ef4444', dashSize: 1.2, gapSize: 0.9 }));
-      ln.computeLineDistances(); faultGrp.add(ln);
-      const sp = textSprite('⚡ ARIZA', { size: 30, color: '#fff', bg: 'rgba(185,28,28,.95)', scale: 1 });
-      const mid = L.curve.getPoint(0.5); sp.position.set(mid.x, mid.y + 2.5, mid.z); faultGrp.add(sp);
+      // ortası kopuk, kalın, yanıp sönen kırmızı hat
+      const mat = new THREE.MeshBasicMaterial({ color: '#ff1f1f', transparent: true, opacity: 0.9, depthWrite: false });
+      const part = (a, b) => {
+        const pts = []; for (let i = 0; i <= 20; i++) pts.push(L.curve.getPoint(a + (b - a) * i / 20).add(new THREE.Vector3(0, 0.8, 0)));
+        return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.45, 8), mat);
+      };
+      faultGrp.add(part(0, 0.43)); faultGrp.add(part(0.57, 1));
+      // koptuğu yerde kıvılcımlar
+      const mid = L.curve.getPoint(0.5);
+      const sparks = new THREE.Group(); sparks.position.copy(mid); faultGrp.add(sparks);
+      for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: i % 2 ? '#fde047' : '#fb923c' })); sparks.add(m); }
+      // zemin halkası ve büyük uyarı
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(3, 0.3, 8, 36), new THREE.MeshBasicMaterial({ color: '#ff1f1f', transparent: true, depthTest: false }));
+      ring.rotation.x = Math.PI / 2; ring.position.copy(mid); ring.renderOrder = 9; faultGrp.add(ring);
+      const sp = textSprite('⚡ ARIZA ⚡', { size: 40, color: '#fff', bg: 'rgba(220,20,20,.97)', border: '#fde047', scale: 1.5 });
+      sp.position.set(mid.x, mid.y + 4, mid.z); faultGrp.add(sp);
+      faultFx.push({ mat, sparks, ring, sp, y: mid.y + 4 });
     });
     applyActive(new Set([...playerBuses, ...transitBuses]));
   }
@@ -678,6 +691,13 @@ export function createMap(container, { onPick } = {}) {
     const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
     busObj.forEach(B => { if (B.grow < 1) { B.grow = Math.min(1, B.grow + dt * 1.6); B.full.scale.setScalar(Math.max(0.01, back(B.grow))); } });
     lineObj.forEach(L => { if (L.grow < 1) { L.grow = Math.min(1, L.grow + dt * 1.2); L.grp.scale.y = L.grow; } });
+    faultFx.forEach(F => {
+      const k = 0.5 + 0.5 * Math.sin(t * 7);
+      F.mat.opacity = 0.45 + 0.5 * k;
+      F.sp.position.y = F.y + Math.sin(t * 3) * 0.6;
+      const rk = (t * 0.8) % 1; F.ring.scale.setScalar(1 + 2.5 * rk); F.ring.material.opacity = 1 - rk;
+      F.sparks.children.forEach((m, i) => { const a = i * 2.4 + t * 9; m.position.set(Math.cos(a) * (0.6 + Math.random() * 1.6), Math.random() * 1.8, Math.sin(a * 1.3) * (0.6 + Math.random() * 1.6)); m.visible = Math.random() < 0.7; });
+    });
     if (pingT < 1) { pingT = Math.min(1, pingT + dt / 3.5); const k = (pingT * 3) % 1; pingRing.scale.setScalar(1 + 3 * k); pingRing.material.opacity = (1 - k) * (pingT < 1 ? 1 : 0); pingRing.visible = pingT < 1; }
     for (const [, o] of playerObj) {
       if (o.growT !== undefined && o.growT < 1 && !o.collapsed) { o.growT = Math.min(1, o.growT + dt * 1.4); o.g.scale.setScalar(Math.max(0.01, back(o.growT))); }

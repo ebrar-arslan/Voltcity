@@ -200,7 +200,7 @@ export function startHost({ solo = false } = {}) {
     });
     map.setResults(null);
     toast(ROUND_INFO[n].title + ' başladı');
-    if (S.faults.length) setTimeout(() => toast(`⚡ ARIZA: ${S.faults.map(l => lineName(l)).join(', ')} bu tur devre dışı!`, 'bad'), 900);
+    if (S.faults.length) setTimeout(() => { toast(`⚡ ARIZA: ${S.faults.map(l => lineName(l)).join(', ')} bu tur devre dışı!`, 'bad'); map.focus('line', S.faults[0]); }, 900);
     renderAll(); publish(true);
   }
   // rastgele hat arızası: tüm şebeke bağlı kalacak şekilde seçilir (oyun asla kopmaz)
