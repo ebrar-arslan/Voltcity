@@ -29,21 +29,21 @@ export function tipsFor(p, r, res) {
   const avg = lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length);
   const n = BUS_IDX[p.cfg.bus];
   const behindBinding = res.binding.some(b => [LINES[b.line][0], LINES[b.line][1]].includes(p.cfg.bus) || false);
-  if (r.lineFee > 0) tips.push(`Yakınında ${p.role === 'uretici' ? 'fabrika' : 'santral'} yok: enerji ${r.hops} hat öteden geliyor, bu yüzden MWh başına ${tl(r.lineFee)} TL hat ücreti ödedin.`);
+  if (r.lineFee > 0) tips.push(`Yakınında ${p.role === 'uretici' ? 'fabrika' : 'santral'} yok: enerji ${r.hops} hat öteden geliyor, bu yüzden MWh başına ${tl(r.lineFee)} TL hat ücreti ödedin. Yerin sabit; ${p.role === 'uretici' ? 'teklifini bu ücreti karşılayacak kadar yüksek tut' : 'sadece kârlı olduğun kadar talep et'}.`);
   if (p.role === 'uretici') {
     if (r.isolated) tips.push(`Bölgen hiçbir fabrikaya bağlı değil. Hat sadece iki ucunda da oyuncu varsa çalışır; elektriğini satabileceğin kimse olmadığı için üretemedin.`);
     if (r.P < r.avail - 0.5 && r.offer >= r.lmp - 1) tips.push(`Teklifin (${tl(r.offer)} TL/MWh) baradaki piyasa fiyatına (${tl(r.lmp)} TL) eşit ya da üstündeydi; daha ucuz teklif verenler önce çalıştı. Teklifini biraz düşürürsen daha çok satarsın.`);
     else if (r.P >= r.avail - 0.5 && r.lmp > r.offer * 1.3) tips.push(`Tam kapasite çalıştın ve fiyat teklifinin epey üstünde (${tl(r.lmp)} TL). Teklifini biraz yükseltmek ya da kapasiteyi artırmak kârını artırabilir.`);
-    if (r.P < r.avail - 0.5 && r.offer < r.lmp - 1) tips.push(`Kapasitenin %${Math.round(100 * (1 - r.P / r.avail))}'i boşta kaldı: üretimin bir darboğaz hattına takıldı (kısıt teorisi: sistemin çıktısı en dar halkayla sınırlıdır). Daha küçük kurulum ya da başka yer daha kârlı olur.`);
-    if (res.lmp[n] < avg * 0.8) tips.push(`Baranın fiyatı şehir ortalamasının çok altında (${tl(res.lmp[n])} vs ${tl(avg)} TL). Ürettiğin enerji dışarı çıkamıyor; yer seçimini tekrar düşün.`);
-    if (r.profit < 0 && r.fixed > 0) tips.push(`Sabit maliyetin (${mtl(r.fixed)}/gün) gelirini aştı. Daha küçük kapasite ya da daha verimli bölge dene.`);
+    if (r.P < r.avail - 0.5 && r.offer < r.lmp - 1) tips.push(`Kapasitenin %${Math.round(100 * (1 - r.P / r.avail))}'i boşta kaldı: üretimin bir darboğaz hattına takıldı (kısıt teorisi: sistemin çıktısı en dar halkayla sınırlıdır). Yerin sabit olduğu için kapasiteni hattın taşıyabileceği kadar küçült: boşta kalan MW sadece sabit maliyet demek.`);
+    if (res.lmp[n] < avg * 0.8) tips.push(`Baranın fiyatı şehir ortalamasının çok altında (${tl(res.lmp[n])} vs ${tl(avg)} TL). Ürettiğin enerji dışarı çıkamıyor. Kapasiteni küçült ya da teklifini düşürüp yakındaki fabrikalara daha çok sat.`);
+    if (r.profit < 0 && r.fixed > 0) tips.push(`Sabit maliyetin (${mtl(r.fixed)}/gün) gelirini aştı. Kapasiteni küçültmek sabit maliyeti doğrudan düşürür.`);
     if (r.co2 > 0) tips.push(`Bugünkü emisyonun ${tl(r.co2)} ton CO₂. Karbon vergisi marjinal maliyetini ${tl(TECHS[p.cfg.tech].co2 * 1000)} TL/MWh artırıyor.`);
   } else {
     if (r.isolated) tips.push(`Bölgen hiçbir santrale bağlı değil. Elektrik sadece hattın iki ucunda da oyuncu olan bölgeler üzerinden gelir; senin bölgene ya da bağlı komşularına kimse santral kurmadı. Bu yüzden enerji alamadın, fatura ödemedin ama üretim kaybı cezası yedin.`);
-    else if (r.ratio < 0.999) tips.push(`Talebinin %${Math.round(100 * (1 - r.ratio))}'i karşılanamadı: baraya gelen hatlar dolu. Üretime yakın ya da hatları boş bir bara seç.`);
-    if (r.bill > r.budget * 0.85) tips.push(`Enerji faturan bütçenin ${pct(r.bill / r.budget)}'i. Daha ucuz bir baraya taşınmak ya da talebi azaltmak gerekebilir.`);
-    if (res.lmp[n] > avg * 1.15) tips.push(`Baran pahalı (${tl(res.lmp[n])} TL). Bu genelde bir darboğazın "arkasında" kaldığını gösterir.`);
-    if (r.ratio >= 0.999 && r.bill < r.budget * 0.7) tips.push('Tam enerji aldın ve bütçenin rahatça altındasın. İyi bir konum seçimi!');
+    else if (r.ratio < 0.999) tips.push(`Talebinin %${Math.round(100 * (1 - r.ratio))}'i karşılanamadı: baraya gelen hatlar dolu. Talebini hattın taşıyabileceği seviyeye indir: karşılanmayan her MWh ceza demek.`);
+    if (r.bill > r.budget * 0.85) tips.push(`Enerji faturan bütçenin ${pct(r.bill / r.budget)}'i. Talebini azaltmak ya da esnek yükü fazla bir sektöre geçmek faturayı düşürür.`);
+    if (res.lmp[n] > avg * 1.15) tips.push(`Baran pahalı (${tl(res.lmp[n])} TL). Bir darboğazın "arkasında" kaldın; talebini biraz azaltırsan fiyat da düşebilir.`);
+    if (r.ratio >= 0.999 && r.bill < r.budget * 0.7) tips.push('Tam enerji aldın ve bütçenin rahatça altındasın. Talebini biraz artırmayı deneyebilirsin.');
   }
   if (behindBinding && !tips.length) tips.push('Baran sıkışık bir hatta bağlı. Bir sonraki turda bunu hesaba kat.');
   return tips.slice(0, 3);
