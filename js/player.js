@@ -85,12 +85,23 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const p = myP();
     if (!me.name || (!p && st && st.round >= 2)) {
       if (st && st.round >= 2 && me.name && !p) { s.innerHTML = `<div class="card center"><h2>Oyun ilerledi</h2><p>Eleme turları başladığı için yeni oyuncu alınmıyor. Sonuçları projeksiyondan izleyebilirsin.</p></div>`; return; }
-      s.innerHTML = `<div class="card"><h2>Oyuna katıl</h2><p class="muted">Oda ${esc(room)}</p>
-        <form id="jf"><label>Adın (sınıfta görünecek)<input id="nm" maxlength="16" autocomplete="nickname" value="${esc(me.name)}" required></label>
-        <p class="lbl">Karakterini seç</p><div class="avatars">${AVATARS.map(a => `<button type="button" class="av ${me.avatar === a ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
-        <button class="primary" type="submit">Katıl</button></form></div>`;
       if (!AVATARS.includes(me.avatar)) me.avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
-      $('#jf').querySelectorAll('[data-av]').forEach(b => { b.classList.toggle('on', b.dataset.av === me.avatar); b.onclick = () => { me.avatar = b.dataset.av; $('#jf').querySelectorAll('[data-av]').forEach(x => x.classList.toggle('on', x === b)); }; });
+      s.innerHTML = `<div class="joinhero">
+          <div class="jpin"><div class="jtag" id="jtag">${esc(me.name || 'Adın')}</div><div class="jhead"><span id="jav">${me.avatar}</span></div><div class="jstem"></div></div>
+          <h1>Voltaşehir'e hoş geldin</h1>
+          <p>Şehrin elektriğini sınıfça yöneteceksiniz. Santral kurup elektrik satacak ya da fabrika işletip elektrik alacaksın.</p>
+          <span class="jroom">Oda ${esc(room)}</span>
+        </div>
+        <div class="steps"><div><b>1</b><span>📍</span><small>Haritada yerini seç</small></div><div><b>2</b><span>⚙️</span><small>Büyüklük ve fiyatı ayarla</small></div><div><b>3</b><span>💰</span><small>En çok parayı biriktir</small></div></div>
+        <form id="jf" class="card joincard">
+          <label class="lbl" for="nm">Adın <small>(projeksiyonda görünecek)</small></label>
+          <input id="nm" class="bigin" maxlength="16" autocomplete="nickname" placeholder="Örn. Ebrar" value="${esc(me.name)}" required>
+          <p class="lbl">Karakterini seç</p>
+          <div class="avatars">${AVATARS.map(a => `<button type="button" class="av ${me.avatar === a ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+          <button class="primary bigbtn" type="submit">Oyuna katıl ⚡</button>
+        </form>`;
+      $('#nm').oninput = e => { $('#jtag').textContent = e.target.value.trim() || 'Adın'; };
+      $('#jf').querySelectorAll('[data-av]').forEach(b => { b.onclick = () => { me.avatar = b.dataset.av; $('#jav').textContent = me.avatar; $('#jav').parentElement.classList.remove('pop'); void $('#jav').offsetWidth; $('#jav').parentElement.classList.add('pop'); $('#jf').querySelectorAll('[data-av]').forEach(x => x.classList.toggle('on', x === b)); }; });
       $('#jf').onsubmit = e => { e.preventDefault(); me.name = $('#nm').value.trim().slice(0, 16); if (!me.name) return; saveMe(); sendJoin(); render(); };
       return;
     }
