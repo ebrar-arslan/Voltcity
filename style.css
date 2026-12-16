@@ -207,3 +207,7 @@ details.more summary{cursor:pointer;font-weight:600;color:#cbd5e1}details.more[o
 .minimap line.bind{stroke-width:2.4px}
 .blist small.who{display:block;margin-top:4px;color:#e2e8f0}
 .minimap .bus.taken circle:nth-child(2){fill:#475569}
+.minimap .pname{font-size:3.6px;text-anchor:middle;fill:#fff;font-weight:700;paint-order:stroke;stroke:#0b1220;stroke-width:1px}
+.minimap .bus.me .pname{fill:#facc15;font-size:4.4px}.minimap .bus.me circle:nth-child(2){stroke:#facc15;stroke-width:1.6px}
+.minimap .bus:not(.taken) .bid{fill:#fff}
+.pingbtn{width:100%;margin-top:8px;padding:10px;border-radius:10px;background:#1e293b;color:#facc15;border:1px solid #facc15;font-weight:700}

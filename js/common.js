@@ -32,8 +32,9 @@ export function tipsFor(p, r, res) {
   if (r.lineFee > 0) tips.push(`Yakınında ${p.role === 'uretici' ? 'fabrika' : 'santral'} yok: enerji ${r.hops} hat öteden geliyor, bu yüzden MWh başına ${tl(r.lineFee)} TL hat ücreti ödedin.`);
   if (p.role === 'uretici') {
     if (r.isolated) tips.push(`Bölgen hiçbir fabrikaya bağlı değil. Hat sadece iki ucunda da oyuncu varsa çalışır; elektriğini satabileceğin kimse olmadığı için üretemedin.`);
-    if (r.P < r.avail - 0.5 && r.mc > r.lmp) tips.push(`Maliyetin (${tl(r.mc)} TL/MWh) baradaki fiyatın (${tl(r.lmp)} TL) üzerinde kaldı, bu yüzden tam çalıştırılmadın. Daha ucuz bir teknoloji ya da daha pahalı bir bara dene.`);
-    if (r.P < r.avail - 0.5 && r.mc <= r.lmp) tips.push(`Kapasitenin %${Math.round(100 * (1 - r.P / r.avail))}'i boşta kaldı: üretimin bir darboğaz hattına takıldı (kısıt teorisi: sistemin çıktısı en dar halkayla sınırlıdır). Daha küçük kurulum ya da başka yer daha kârlı olur.`);
+    if (r.P < r.avail - 0.5 && r.offer >= r.lmp - 1) tips.push(`Teklifin (${tl(r.offer)} TL/MWh) baradaki piyasa fiyatına (${tl(r.lmp)} TL) eşit ya da üstündeydi; daha ucuz teklif verenler önce çalıştı. Teklifini biraz düşürürsen daha çok satarsın.`);
+    else if (r.P >= r.avail - 0.5 && r.lmp > r.offer * 1.3) tips.push(`Tam kapasite çalıştın ve fiyat teklifinin epey üstünde (${tl(r.lmp)} TL). Teklifini biraz yükseltmek ya da kapasiteyi artırmak kârını artırabilir.`);
+    if (r.P < r.avail - 0.5 && r.offer < r.lmp - 1) tips.push(`Kapasitenin %${Math.round(100 * (1 - r.P / r.avail))}'i boşta kaldı: üretimin bir darboğaz hattına takıldı (kısıt teorisi: sistemin çıktısı en dar halkayla sınırlıdır). Daha küçük kurulum ya da başka yer daha kârlı olur.`);
     if (res.lmp[n] < avg * 0.8) tips.push(`Baranın fiyatı şehir ortalamasının çok altında (${tl(res.lmp[n])} vs ${tl(avg)} TL). Ürettiğin enerji dışarı çıkamıyor; yer seçimini tekrar düşün.`);
     if (r.profit < 0 && r.fixed > 0) tips.push(`Sabit maliyetin (${mtl(r.fixed)}/gün) gelirini aştı. Daha küçük kapasite ya da daha verimli bölge dene.`);
     if (r.co2 > 0) tips.push(`Bugünkü emisyonun ${tl(r.co2)} ton CO₂. Karbon vergisi marjinal maliyetini ${tl(TECHS[p.cfg.tech].co2 * 1000)} TL/MWh artırıyor.`);

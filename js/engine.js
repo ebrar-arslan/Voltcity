@@ -2,7 +2,7 @@
 // Newton-Raphson AC güç akışı ve orantılı paylaşım (Bialek) ile akış izleme.
 import {
   BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, BASE_MVA, PRICE_CAP, VOLL,
-  HOURS, CRF_DAY, lineFeeFor, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
+  HOURS, CRF_DAY, lineFeeFor, offerRange, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
 } from './data.js';
 
 const N = BUSES.length;
@@ -81,7 +81,7 @@ export function solveLP(c, A, b, ub) {
 }
 
 /* ------------------------------------------------------------- Ağ -------- */
-function networkScale(totalDemand) { return Math.max(0.35, totalDemand / 320); }
+function networkScale(totalDemand) { return Math.max(0.35, totalDemand / 200); }
 
 // Aktif topoloji: sadece oyuncuların seçtiği baralar ve iki ucu da aktif hatlar.
 // Her ada (bağlı bileşen) kendi referans barasıyla ayrı dengelenir.
@@ -321,6 +321,11 @@ export function previewScale(players) {
   const d = players.filter(p => p.role === 'fabrika' && p.cfg).reduce((a, p) => a + p.cfg.mw, 0);
   return networkScale(d);
 }
+export function offerOf(cfg) {
+  const R = offerRange(cfg.tech);
+  const o = Number(cfg.offer);
+  return isFinite(o) && o > 0 ? Math.min(R.hi, Math.max(R.lo, o)) : R.ref;
+}
 export function capexOf(cfg) {
   const reg = BUSES[BUS_IDX[cfg.bus]].region;
   return cfg.mw * TECHS[cfg.tech].capex * REGIONS[reg].land; // milyon TL
@@ -364,7 +369,7 @@ export function runRound(players, opts = {}) {
     const reg = BUSES[BUS_IDX[p.cfg.bus]].region;
     const cf = techCF(p.cfg.tech, reg);
     const mw = Math.min(p.cfg.mw, maxProducerMW(p.cfg.tech, p.cfg.bus));
-    return { bus: p.cfg.bus, pmax: mw * cf, cost: techMC(p.cfg.tech), mc: techMC(p.cfg.tech), mw, cf, id: p.id };
+    return { bus: p.cfg.bus, pmax: mw * cf, cost: offerOf(p.cfg), mc: techMC(p.cfg.tech), mw, cf, id: p.id };
   });
   const firm = new Array(N).fill(0);
   const flex = [];

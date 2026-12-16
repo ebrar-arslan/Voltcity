@@ -298,6 +298,8 @@ export function createMap(container, { onPick } = {}) {
     const g = new THREE.Group(); const sea = b.region === 'acik';
     const y = sea ? 2.2 : heightAt(b.x, b.z);
     g.position.set(b.x, y, b.z);
+    const root = g; const full = new THREE.Group(); root.add(full);
+    { const g = full;
     if (sea) {
       // açık deniz trafo platformu: bacaklar + sarı güverte
       for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 6, 6), legMat); lg.position.set(dx, -3, dz); g.add(lg); }
@@ -307,13 +309,25 @@ export function createMap(container, { onPick } = {}) {
       const t = new THREE.Mesh(trGeo, trMat); t.position.set(-0.8 + k * 1.6, 1, 0); g.add(t);
       const ins = new THREE.Mesh(insGeo, insMat); ins.position.set(-0.8 + k * 1.6, 2.1, 0); g.add(ins);
     }
+    }
+    const g2 = full;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.16, 6, 32), new THREE.MeshBasicMaterial({ color: REGIONS[b.region].color }));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.35; g.add(ring);
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.35; g2.add(ring);
+    // boş arsa: sadece nokta (yeşil üretici, turuncu fabrika arsası)
+    const slotCol = ['sanayi', 'sehir'].includes(b.region) ? '#f97316' : '#22c55e';
+    const ghost = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.25, 20), new THREE.MeshBasicMaterial({ color: slotCol }));
+    disc.position.y = 0.2; ghost.add(disc);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(2, 0.12, 6, 28), new THREE.MeshBasicMaterial({ color: slotCol, transparent: true, opacity: 0.6 }));
+    halo.rotation.x = Math.PI / 2; halo.position.y = 0.3; ghost.add(halo);
+    if (sea) ghost.position.y = -2.1;
+    root.add(ghost);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 5), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.5; g.add(hit);
     hit.userData = { kind: 'bus', id: b.id }; pickables.push(hit);
-    const label = textSprite(`B${b.id} ${b.name}`, { size: 30, border: REGIONS[b.region].color }); label.position.set(0, 5, 0); g.add(label);
-    scene.add(g);
-    return { g, y, label, ring, lmpLabel: null };
+    const label = textSprite(`B${b.id} ${b.name}`, { size: 26, border: REGIONS[b.region].color, scale: 0.8 }); label.position.set(0, 4.2, 0); full.add(label);
+    full.visible = false;
+    scene.add(root);
+    return { g: root, full, ghost, halo, y, label, ring, lmpLabel: null, on: false, grow: 1 };
   });
   const busTop = b => busObj[BUS_IDX[b.id]].y;
 
@@ -345,27 +359,28 @@ export function createMap(container, { onPick } = {}) {
     const parts = new THREE.InstancedMesh(partGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 40);
     parts.count = 0; parts.frustumCulled = false; grp.add(parts);
     const capLabel = textSprite(`${Math.round(LINES[l][5])} MW`, { size: 24, color: '#cbd5e1', bg: 'rgba(15,20,30,.55)', scale: 0.8 });
+    capLabel.visible = false;
     const mid = curve.getPoint(0.5); capLabel.position.set(mid.x, mid.y + 1.6, mid.z); grp.add(capLabel);
     // parçacıklar için önceden örneklenmiş yol
     const NS = 160, sp = curve.getSpacedPoints(NS), samples = new Float32Array((NS + 1) * 3);
     sp.forEach((v, i) => { samples[i * 3] = v.x; samples[i * 3 + 1] = v.y; samples[i * 3 + 2] = v.z; });
-    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength(), samples, NS, segs, active: true };
+    grp.visible = false;
+    return { curve, flow, flowMat, parts, ts: [], dir: 1, speed: 0, loading: 0, binding: false, capLabel, grp, len: curve.getLength(), samples, NS, segs, active: false, grow: 1 };
   });
   const towerIM = {};
   for (const k of [0, 1]) {
     const arr = towers[k];
     const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 3.2, 4), mat(k ? '#a78bfa' : '#cbd5e1'), arr.length);
-    arr.forEach(([x, y, z], i) => { dm.position.set(x, y + 1.6, z); dm.scale.set(1, 1, 1); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
+    arr.forEach(([x, y, z], i) => { dm.position.set(x, y + 1.6, z); dm.scale.setScalar(0); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
     scene.add(im); towerIM[k] = im;
   }
-  // sadece oyuncuların seçtiği baralar arasındaki hatlar gösterilir (hiç seçim yoksa tüm şebeke)
+  // sadece seçilmiş baralar ve aralarındaki hatlar görünür; boş arsalar küçük nokta
   function applyActive(activeBuses) {
-    const any = activeBuses.size > 0;
     const dirty = new Set();
     lineObj.forEach((L, l) => {
-      const on = !any || (activeBuses.has(LINES[l][0]) && activeBuses.has(LINES[l][1]));
+      const on = activeBuses.has(LINES[l][0]) && activeBuses.has(LINES[l][1]);
       if (on === L.active) return;
-      L.active = on; L.grp.visible = on;
+      L.active = on; L.grp.visible = on; if (on) L.grow = 0;
       towerOf[l].forEach(([k, i]) => {
         const [x, y, z] = towers[k][i];
         dm.position.set(x, y + 1.6, z); dm.scale.setScalar(on ? 1 : 0); dm.updateMatrix();
@@ -374,9 +389,10 @@ export function createMap(container, { onPick } = {}) {
     });
     dirty.forEach(k => { towerIM[k].instanceMatrix.needsUpdate = true; });
     busObj.forEach((B, n) => {
-      const on = !any || activeBuses.has(BUSES[n].id);
-      B.g.traverse(m => { if (m.material && m.material.transparent !== undefined && m !== B.label && m.isMesh && m.material.visible !== false) { if (!m.userData.baseMat) m.userData.baseMat = m.material; m.material = on ? m.userData.baseMat : dimMat(m.userData.baseMat); } });
-      B.label.material.opacity = on ? 1 : 0.45;
+      const on = activeBuses.has(BUSES[n].id);
+      if (on === B.on) return;
+      B.on = on; B.full.visible = on; B.ghost.visible = !on;
+      if (on) { B.grow = 0; B.full.scale.setScalar(0.01); }
     });
   }
   const dimCache = new Map();
@@ -427,8 +443,8 @@ export function createMap(container, { onPick } = {}) {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 5, 3.4), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 2;
     hit.userData = { kind: 'player', id: p.id }; g.add(hit);
     const icon = p.role === 'uretici' ? (TECHS[c.tech]?.icon || '') : (SECTORS[c.sector]?.icon || '');
-    const label = textSprite(`${p.name}`, { size: 26, scale: 0.85, bg: p.role === 'uretici' ? 'rgba(20,83,45,.85)' : 'rgba(127,29,29,.85)' });
-    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 9.6 : 5; g.add(label);
+    const label = textSprite(`${icon} ${p.name}`, { size: 34, scale: 1.15, bg: p.role === 'uretici' ? 'rgba(20,83,45,.92)' : 'rgba(154,52,18,.92)', border: '#ffffff' });
+    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 10 : 6; g.add(label);
     return { g, hit, anim, label, sig: '' , icon };
   }
   const feederGrp = new THREE.Group(); scene.add(feederGrp);
@@ -451,7 +467,7 @@ export function createMap(container, { onPick } = {}) {
         const sig = [p.role, p.cfg.tech || p.cfg.sector, p.cfg.bus, p.name].join('|');
         let o = playerObj.get(p.id);
         if (o && o.sig !== sig) { scene.remove(o.g); playerObj.delete(p.id); o = null; }
-        if (!o) { o = buildFacility(p); o.sig = sig; scene.add(o.g); playerObj.set(p.id, o); pickables.push(o.hit); }
+        if (!o) { o = buildFacility(p); o.sig = sig; scene.add(o.g); playerObj.set(p.id, o); pickables.push(o.hit); o.growT = 0; o.g.scale.setScalar(0.01); }
         // halka yerleşimi
         const ringN = 7, ring = Math.floor(i / ringN), k = i % ringN;
         const ang = (k / ringN) * Math.PI * 2 + ring * 0.45 + B.id;
@@ -516,9 +532,9 @@ export function createMap(container, { onPick } = {}) {
       if (!res) return;
       const v = res.buses[n];
       if (v.lmp == null) return;
-      const txt = `${fmtTL(v.lmp)} TL/MWh\n${v.V.toFixed(3)} pu`;
+      const txt = `${fmtTL(v.lmp)} TL`;
       B.lmpLabel = textSprite(txt, { size: 26, color: '#fde68a', bg: 'rgba(30,25,5,.85)', scale: 0.8 });
-      B.lmpLabel.position.set(0, 8.6, 0); B.g.add(B.lmpLabel);
+      B.lmpLabel.position.set(0, 1.8, 3.2); B.g.add(B.lmpLabel);
     });
     for (const [id, o] of playerObj) o.output = playerOutput[id] ?? 0;
   }
@@ -528,8 +544,9 @@ export function createMap(container, { onPick } = {}) {
     const txt = r ? `${Math.abs(r.P).toFixed(0)}/${lim.toFixed(0)} MW` : `${lim.toFixed(0)} MW`;
     L.capLabel = textSprite(txt, { size: 24, color: r && r.loading > 0.98 ? '#fecaca' : '#cbd5e1', bg: r && r.loading > 0.98 ? 'rgba(127,29,29,.85)' : 'rgba(15,20,30,.6)', scale: 0.8 });
     const mid = L.curve.getPoint(0.5); L.capLabel.position.set(mid.x, mid.y + 1.6, mid.z); L.grp.add(L.capLabel);
+    L.capLabel.visible = !!(r && r.loading > 0.9); // sadece dolu hatların etiketi
   }
-  function setLineScale(S) { lineObj.forEach((L, l) => { if (!results) { L.grp.remove(L.capLabel); L.capLabel = textSprite(`${(LINES[l][5] * S).toFixed(0)} MW`, { size: 24, color: '#cbd5e1', bg: 'rgba(15,20,30,.55)', scale: 0.8 }); const mid = L.curve.getPoint(0.5); L.capLabel.position.set(mid.x, mid.y + 1.6, mid.z); L.grp.add(L.capLabel); } }); }
+  function setLineScale(S) { lineObj.forEach((L, l) => { if (!results) { L.grp.remove(L.capLabel); L.capLabel = textSprite(`${(LINES[l][5] * S).toFixed(0)} MW`, { size: 24, color: '#cbd5e1', bg: 'rgba(15,20,30,.55)', scale: 0.8 }); const mid = L.curve.getPoint(0.5); L.capLabel.position.set(mid.x, mid.y + 1.6, mid.z); L.grp.add(L.capLabel); L.capLabel.visible = false; } }); }
 
   /* seçim */
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -565,6 +582,15 @@ export function createMap(container, { onPick } = {}) {
     if (p) { focusTarget = p; select({ kind, id }); }
   }
   let focusTarget = null;
+  // "beni göster": oyuncunun tesisine kamera + yanıp sönen halka
+  const pingRing = new THREE.Mesh(new THREE.TorusGeometry(3, 0.35, 8, 40), new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, depthTest: false }));
+  pingRing.rotation.x = Math.PI / 2; pingRing.visible = false; pingRing.renderOrder = 10; scene.add(pingRing);
+  let pingT = 1;
+  function ping(id) {
+    const o = playerObj.get(id); if (!o) return;
+    pingRing.position.copy(o.g.position).add(new THREE.Vector3(0, 0.6, 0)); pingT = 0; pingRing.visible = true;
+    focus('player', id);
+  }
 
   /* döngü */
   const dummy = new THREE.Object3D();
@@ -606,7 +632,12 @@ export function createMap(container, { onPick } = {}) {
       }
     });
     smokeT += dt;
+    const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
+    busObj.forEach(B => { if (B.grow < 1) { B.grow = Math.min(1, B.grow + dt * 1.6); B.full.scale.setScalar(Math.max(0.01, back(B.grow))); } });
+    lineObj.forEach(L => { if (L.grow < 1) { L.grow = Math.min(1, L.grow + dt * 1.2); L.grp.scale.y = L.grow; } });
+    if (pingT < 1) { pingT = Math.min(1, pingT + dt / 3.5); const k = (pingT * 3) % 1; pingRing.scale.setScalar(1 + 3 * k); pingRing.material.opacity = (1 - k) * (pingT < 1 ? 1 : 0); pingRing.visible = pingT < 1; }
     for (const [, o] of playerObj) {
+      if (o.growT !== undefined && o.growT < 1 && !o.collapsed) { o.growT = Math.min(1, o.growT + dt * 1.4); o.g.scale.setScalar(Math.max(0.01, back(o.growT))); }
       if (o.anim.rotor) o.anim.rotor.rotation.z -= dt * (0.6 + 4 * (o.output || 0));
       if (o.anim.smoke && (o.output || 0) > 0.05 && smokeT > 0.25 && smokes.length < 140) {
         const s = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: o.anim.smoke.color, transparent: true, opacity: 0.6, depthWrite: false }));
@@ -637,7 +668,7 @@ export function createMap(container, { onPick } = {}) {
   new ResizeObserver(resize).observe(container); resize();
   frame();
   return {
-    setPlayers, setResults, eliminate, focus, select, setLineScale,
+    setPlayers, setResults, eliminate, focus, select, setLineScale, ping,
     autoRotate(on) { controls.autoRotate = on; },
     view,
   };

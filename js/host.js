@@ -1,9 +1,9 @@
 // Sunucu (projeksiyon) ekranı: oyunun tek yetkili kaynağı
 import { createMap } from './map3d.js';
-import { runRound, previewScale, maxProducerMW } from './engine.js';
+import { runRound, previewScale, maxProducerMW, offerOf } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -121,6 +121,11 @@ export function startHost({ solo = false } = {}) {
       if (!cfg) return;
       p.cfg = cfg; p.ok = !!d.ok; p.auto = false; p.seen = Date.now();
       renderAll(); publish();
+    } else if (d.t === 'ping') {
+      const p = S.players[pid];
+      if (!p?.cfg) return;
+      const now = Date.now(); if (p.pingAt && now - p.pingAt < 3000) return; p.pingAt = now;
+      map.ping(pid); toast(`📍 ${p.name} burada`);
     }
   }
   function uniqueName(name, pid) {
@@ -129,11 +134,13 @@ export function startHost({ solo = false } = {}) {
     return n;
   }
   function assignRole() {
-    const ps = list(); const prod = ps.filter(p => p.role === 'uretici').length;
-    const target = 0.55;
+    // arsa sayısına göre: 11 üretici, 9 fabrika arsası
+    const ps = list(); const prod = ps.filter(p => p.role === 'uretici').length, fac = ps.length - prod;
+    const slotsP = BUSES.filter(b => slotOf(b.id) === 'uretici').length, slotsF = BUSES.length - slotsP;
+    if (prod >= slotsP && fac < slotsF) return 'fabrika';
+    if (fac >= slotsF && prod < slotsP) return 'uretici';
     const frac = ps.length ? prod / ps.length : 0.5;
-    const pr = frac < target ? 0.75 : 0.25;
-    return Math.random() < pr ? 'uretici' : 'fabrika';
+    return Math.random() < (frac < slotsP / BUSES.length ? 0.75 : 0.25) ? 'uretici' : 'fabrika';
   }
   // her bölgeye tek oyuncu: başkasının tuttuğu baralar
   function takenBy(p) { return new Set(list().filter(q => q.id !== p.id && q.cfg?.bus && !q.out).map(q => q.cfg.bus)); }
@@ -151,6 +158,7 @@ export function startHost({ solo = false } = {}) {
       if (S.round === 3 && prev) out.tech = prev.tech;
       if (!allowedAt('uretici', out.tech, out.bus)) { if (prev) out.tech = prev.tech; else return null; }
       out.mw = Math.min(out.mw, maxProducerMW(out.tech, out.bus));
+      out.offer = offerOf({ tech: out.tech, offer: c.offer });
       return out;
     }
     if (!SECTORS[c.sector]) return null;
@@ -374,7 +382,7 @@ export function startHost({ solo = false } = {}) {
     const prods = ps.filter(p => p.role === 'uretici').map(p => {
       const reg = BUSES[BUS_IDX[p.cfg.bus]].region, cf = techCF(p.cfg.tech, reg), r = showRes ? res.results[p.id] : null;
       return { p, avail: p.cfg.mw * cf, r };
-    }).sort((a, b) => techMC(a.p.cfg.tech) - techMC(b.p.cfg.tech));
+    }).sort((a, b) => offerOf(a.p.cfg) - offerOf(b.p.cfg));
     const facts = ps.filter(p => p.role === 'fabrika').map(p => ({ p, r: showRes ? res.results[p.id] : null }))
       .sort((a, b) => (b.r ? b.r.served : b.p.cfg.mw) - (a.r ? a.r.served : a.p.cfg.mw));
     const mx = Math.max(1, ...prods.map(x => x.avail), ...facts.map(x => x.p.cfg.mw));
@@ -383,7 +391,7 @@ export function startHost({ solo = false } = {}) {
     const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
         <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} ${esc(TECHS[p.cfg.tech].name)} · B${p.cfg.bus}</small></div>
         <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
-        <div class="pr"><b>${r ? tl(r.lmp) : tl(techMC(p.cfg.tech))}</b><small>${r ? 'bara fiyatı' : 'maliyet'}</small></div></li>`;
+        <div class="pr"><b>${r ? tl(r.lmp) : tl(offerOf(p.cfg))}</b><small>${r ? `teklif ${tl(r.offer)}` : 'teklif'}</small></div></li>`;
     const factRow = ({ p, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
         <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} ${esc(SECTORS[p.cfg.sector].name)} · B${p.cfg.bus}</small></div>
         <div class="mw"><i class="cap dem" style="width:${100 * p.cfg.mw / mx}%"></i>${r ? `<i class="use dem" style="width:${100 * r.served / mx}%"></i>` : ''}<span>${r ? `${f1(r.served)}/${p.cfg.mw}` : p.cfg.mw} MW</span></div>
@@ -395,7 +403,7 @@ export function startHost({ solo = false } = {}) {
         <div><span>Arz</span><b>${showRes ? f1(totGen) : f1(totAvail)} MW</b><small>${showRes ? `kapasite ${f1(totAvail)} MW` : 'kullanılabilir kapasite'}</small></div>
         <div><span>Talep</span><b>${showRes ? f1(totSrv) : f1(totDem)} MW</b><small>${showRes ? `istenen ${f1(totDem)} MW` : 'fabrikaların istediği'}</small></div>
       </div>
-      <h4>⚡ Üretim <small>${showRes ? 'üretim MW ve bara fiyatı (TL/MWh)' : 'maliyet sırasıyla (liyakat sırası)'}</small></h4>
+      <h4>⚡ Üretim <small>${showRes ? 'üretim MW ve bara fiyatı (TL/MWh)' : 'teklif sırasıyla: ucuz olan önce çalışır'}</small></h4>
       <ul class="sl">${prods.map(prodRow).join('') || '<li class="empty">—</li>'}</ul>
       <h4>🏭 Tüketim <small>${showRes ? 'karşılanan / istenen, bara fiyatı' : 'talep (MW)'}</small></h4>
       <ul class="sl">${facts.map(factRow).join('') || '<li class="empty">—</li>'}</ul>`;
@@ -516,7 +524,7 @@ export function startHost({ solo = false } = {}) {
       if (!p.cfg) html += '<p class="muted">Henüz ayar yapmadı.</p>';
       else if (p.role === 'uretici') html += rows([
         ['Konum', esc(busName(p.cfg.bus))],
-        ['Kurulu güç', `${p.cfg.mw} MW`], ['Marjinal maliyet', `${tl(techMC(p.cfg.tech))} TL/MWh`],
+        ['Kurulu güç', `${p.cfg.mw} MW`], ['Marjinal maliyet', `${tl(techMC(p.cfg.tech))} TL/MWh`], ['Teklif', `${tl(offerOf(p.cfg))} TL/MWh`],
         r && ['Üretim', `<b>${f1(r.P)} MW</b> / ${f1(r.avail)} MW mevcut`],
         r && ['Bara fiyatı', `${tl(r.lmp)} TL/MWh`],
         r && ['CO₂', `${tl(r.co2)} ton/gün`],

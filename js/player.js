@@ -1,7 +1,7 @@
 // Telefon (oyuncu) ekranı
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, offerRange, OFFER_REF, slotOf, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -53,6 +53,9 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     if (ok) f(); else cfgTimer = setTimeout(f, 350);
   }
   const myP = () => st?.players?.find(p => p.id === me.pid);
+  function pingMe() { net?.pub(room + '/up', { t: 'ping', pid: me.pid }); toast('Ana ekranda yerin gösteriliyor 📍'); }
+  const pingBtn = () => `<button class="ghost pingbtn" data-ping>📍 Ana ekranda beni göster</button>`;
+  document.addEventListener('click', e => { if (e.target.closest?.('[data-ping]')) pingMe(); });
   const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
 
   function onState() {
@@ -131,7 +134,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small><div class="wallet">💰 Kasan: <b>${mm(p.cash ?? START_CASH)}</b></div></div>
       <div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><div class="tcards">${typeCards}</div></div>
       <div class="card"><h3>2 · Yer seç ${busLocked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">${busLocked ? `Yerin ilk turda seçildi: <b>${esc(busName(d.bus))}</b>. Arsa bir kere alınır, artık değişmez.` : 'Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir. <b>Dikkat: yer sadece bu turda seçilir, sonra değişmez.</b>'}</p>
-        <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div></div>
+        <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div>${p.cfg ? pingBtn() : ''}</div>
       <div class="card"><h3>3 · ${prod ? 'Kapasite' : 'Talep'}</h3><div id="sliders"></div></div>
       <div class="card"><h3>Özet</h3><div id="calc"></div></div>
       <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
@@ -165,12 +168,28 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const sea = `<polygon points="-80,-56 ${coast.join(' ')} -80,62" fill="#1d5f93"/>`;
     const river = `<polyline points="37,33 31,34 26,35 20,38 8,36 -4,40 -16,44 -28,47 -40,50" fill="none" stroke="#47b6e6" stroke-width="2.2" stroke-linecap="round"/><circle cx="27" cy="33" r="5" fill="#47b6e6"/>`;
     const peaks = BUSES.filter(b => b.region === 'dag').map(b => `<path d="M${b.x - 9},${b.z + 6} L${b.x},${b.z - 8} L${b.x + 9},${b.z + 6}Z" fill="#6b6f63" opacity=".55"/>`).join('');
-    const ls = LINES.map(([f, t, , , , cap, kind], i) => { const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding; const anyB = Object.keys(busCounts).length > 0; const on = !anyB || (busCounts[f] && busCounts[t]); return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${on ? '' : 'off'} ${kind === 1 ? 'tr' : kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap ${on ? '' : 'off'}">${Math.round(cap * sc)}</text>`; }).join('');
+    // kim nerede: bara -> oyuncu
+    const occ = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out) occ[q.cfg.bus] = q; });
+    if (d.bus && p && !occ[d.bus]) occ[d.bus] = { ...p, cfg: { ...d } };
+    const setup = st?.phase === 'setup';
+    const lineOn = (f, t, i) => st?.sys?.lines?.[i] && !setup ? st.sys.lines[i].active !== false : !!(occ[f] && occ[t]);
+    const ls = LINES.map(([f, t, , , , cap, kind], i) => {
+      if (!lineOn(f, t, i)) return '';
+      const A = BUSES[BUS_IDX[f]], B = BUSES[BUS_IDX[t]]; const binding = st?.sys?.lines?.[i]?.binding;
+      return `<line x1="${A.x}" y1="${A.z}" x2="${B.x}" y2="${B.z}" class="${binding ? 'bind' : ''} ${kind === 2 ? 'cb' : ''}" stroke-width="${0.5 + cap / 40}"/><text x="${(A.x + B.x) / 2}" y="${(A.z + B.z) / 2}" class="cap">${Math.round(cap * sc)}</text>`;
+    }).join('');
     const bs = BUSES.map(b => {
+      const q = occ[b.id], mineRole = p && slotOf(b.id) === p.role, me2 = q && q.id === p?.id;
+      // kendi rolünün arsaları her zaman; karşı tarafınkiler sadece doluysa (ya da sonuçta aktifse)
+      const activeRes = !setup && st?.sys?.lines && LINES.some(([f, t], i) => (f === b.id || t === b.id) && st.sys.lines[i]?.active);
+      if (!mineRole && !q && !activeRes) return '';
+      const taken = setup && q && !me2;
       const kind = p?.role === 'uretici' ? d.tech : d.sector;
-      const taken = st?.phase === 'setup' && takenByOthers().has(b.id);
-      const ok = !taken && (st?.phase !== 'setup' || !p || !kind || allowedAt(p.role, kind, b.id));
-      return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'} ${taken ? 'taken' : ''}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="4.2" fill="${REGIONS[b.region].color}" stroke="#0b1220" stroke-width=".6"/><text y="1.6" class="bid">${b.id}</text>${busCounts[b.id] ? `<text x="5" y="-4" class="cnt">${busCounts[b.id]}</text>` : ''}</g>`;
+      const ok = !taken && (!setup || !p || !mineRole || !kind || allowedAt(p.role, kind, b.id));
+      const col = slotOf(b.id) === 'uretici' ? '#22c55e' : '#f97316';
+      const icon = q ? (q.role === 'uretici' ? (TECHS[q.cfg.tech]?.icon || '⚡') : (SECTORS[q.cfg.sector]?.icon || '🏭')) : '';
+      const label = me2 ? 'SEN' : q ? esc(q.name.replace('🤖 ', '')).slice(0, 8) : '';
+      return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'} ${taken ? 'taken' : ''} ${me2 ? 'me' : ''}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="${q ? 5 : 3.6}" fill="${q ? col : '#0b1220'}" stroke="${col}" stroke-width="${q ? .6 : 1.2}"/><text y="1.8" class="bid">${q ? icon : b.id}</text>${label ? `<text y="10" class="pname">${label}</text>` : ''}</g>`;
     }).join('');
     return `<svg viewBox="-74 -54 140 118" class="minimap"><rect x="-80" y="-56" width="160" height="120" fill="#4d8a3c"/>${sea}${river}${peaks}${ls}${bs}</svg>`;
   }
@@ -207,11 +226,14 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       const max = Math.min(LIMITS.producerMW[1], maxProducerMW(d.tech, d.bus));
       if (max < LIMITS.producerMW[0]) { el.innerHTML = `<p class="bad">Bu bölgede bütçen ${LIMITS.producerMW[0]} MW'lık ${esc(TECHS[d.tech].name)} santraline yetmiyor. Daha ucuz bir bölge seç.</p>`; d.mw = null; return; }
       d.mw = Math.min(max, Math.max(LIMITS.producerMW[0], d.mw || 40));
-      const mc = techMC(d.tech);
+      const R = offerRange(d.tech);
+      d.offer = Math.min(R.hi, Math.max(R.lo, d.offer || R.ref));
       el.innerHTML = `
         <label>Kurulu güç: <b id="vmw">${d.mw} MW</b><input type="range" id="smw" min="${LIMITS.producerMW[0]}" max="${max}" step="1" value="${d.mw}"><small>Bütçen bu bölgede en fazla ${max} MW'a yetiyor.</small></label>
-        <p class="small muted">Elektriğin, bulunduğun baranın fiyatından (LMP) satılır. Fiyatı piyasa belirler; sen yerini, teknolojini ve büyüklüğünü seçersin.</p>`;
+        <label>Teklif fiyatın: <b id="vof">${tl(d.offer)} TL/MWh</b><input type="range" id="sof" min="${R.lo}" max="${R.hi}" step="10" value="${d.offer}"><small>${esc(TECHS[d.tech].name)} için ortalama teklif <b>${tl(R.ref)} TL</b>. İzin verilen aralık ${tl(R.lo)}–${tl(R.hi)} TL.</small></label>
+        <p class="small muted">Ucuz teklif verenler önce çalıştırılır. Çalıştırılırsan baranın piyasa fiyatından (LMP) ödenirsin; bu fiyat teklifinden düşük olamaz. Teklifin çok yüksekse daha ucuz biri senin yerine çalışır.</p>`;
       $('#smw').oninput = e => { d.mw = +e.target.value; $('#vmw').textContent = d.mw + ' MW'; changed(p); };
+      $('#sof').oninput = e => { d.offer = +e.target.value; $('#vof').textContent = tl(d.offer) + ' TL/MWh'; changed(p); };
     } else {
       if (!d.sector || !d.bus) { el.innerHTML = '<p class="muted">Önce sektör ve yer seç.</p>'; return; }
       const S = SECTORS[d.sector];
@@ -235,7 +257,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       const capex = capexOf(d), cf = techCF(d.tech, B.region), avail = d.mw * cf, fixed = capex * 1e6 * CRF_DAY, mc = techMC(d.tech);
       const be = avail > 0 ? mc + fixed / (avail * HOURS) : Infinity;
       el.innerHTML = `${landRows(p)}<div class="budget"><i style="width:${Math.min(100, 100 * capex / PRODUCER_BUDGET)}%"></i></div>
-        ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Başa baş için gereken bara fiyatı', be > PRICE_CAP ? 'tavanın üstünde' : 'yaklaşık bu kadar', be > PRICE_CAP ? 'bad' : '']])}
+        ${rows([['Yatırım', `${tl(capex)} / ${tl(PRODUCER_BUDGET)} milyon TL`], ['Kullanılabilir güç', `${f1(avail)} MW (KF ${pct(cf)})`], ['Marjinal maliyet', `${tl(mc)} TL/MWh`], ['Teklifin', `${tl(d.offer)} TL/MWh`], ['Günlük sabit maliyet', mtl(fixed)], ['Başa baş fiyat (tam çalışırsa)', `<b>${tl(be)} TL/MWh</b>`, be > PRICE_CAP ? 'bad' : ''], ['Başa baş için gereken bara fiyatı', be > PRICE_CAP ? 'tavanın üstünde' : 'yaklaşık bu kadar', be > PRICE_CAP ? 'bad' : '']])}
         ${be > PRICE_CAP ? '<p class="bad small">Tavan fiyatta bile sabit maliyetini çıkaramayabilirsin.</p>' : ''}`;
     } else {
       const S = SECTORS[d.sector]; const firm = d.mw * S.firm;
@@ -311,7 +333,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div>${key}<p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p></div>
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.slice(0, 2).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
       <div class="card"><h3>🚧 Darboğazlar</h3><div id="mini">${miniMap(myBus)}</div>
-        <p class="small muted">Kırmızı hatlar dolu. Sarı halka senin yerin.</p>
+        <p class="small muted">Kırmızı hatlar dolu. Sarı "SEN" senin yerin.</p>${pingBtn()}
         ${binds.length ? `<ul class="binds">${binds.map(x => x.html).join('')}</ul>` : '<p class="ok">Bu turda dolu hat yok, şebeke rahat.</p>'}</div>
       <details class="card more"><summary>Detaylar (gelir, maliyet, kasa hesabı)</summary>${body}${wallet.replace('<div class="card">', '<div>')}</details>
       <p class="muted center small">${st.round < 3 ? 'Sonraki turda yerin aynı kalır; teknoloji/sektör ve büyüklüğü değiştirebilirsin.' : 'Final sonuçları projeksiyonda!'}</p>`;

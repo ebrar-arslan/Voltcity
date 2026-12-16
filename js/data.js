@@ -8,12 +8,12 @@ export const HOURS = 24;            // bir tur = temsili bir gün
 export const PRODUCER_BUDGET = 3000;   // milyon TL yatırım bütçesi
 export const FACTORY_BUDGET = 3.5;     // milyon TL / gün enerji bütçesi
 export const MIN_SERVED = 0.6;         // fabrika için uyarı eşiği (karşılanma oranı)
-export const START_CASH = 100;         // milyon TL: herkesin başlangıç kasası
+export const START_CASH = 25;          // milyon TL: herkesin başlangıç kasası
 export const PERIOD_DAYS = 30;         // her tur 30 günlük bir işletme dönemini temsil eder
 export const UNSERVED_PENALTY = 2000;  // TL/MWh: fabrikanın karşılanamayan talebi için üretim kaybı cezası
 
 export const REGIONS = {
-  kiyi:   { name: 'Kıyı',           color: '#e0c27a', plot: 12, land: 1.25, wind: 0.42, solar: 0.20, desc: 'Deniz kenarı: güçlü rüzgâr, pahalı arsa. Ulusal şebeke bağlantısı burada.' },
+  kiyi:   { name: 'Kıyı',           color: '#e0c27a', plot: 12, land: 1.25, wind: 0.42, solar: 0.20, desc: 'Deniz kenarı: güçlü rüzgâr, pahalı arsa.' },
   acik:   { name: 'Açık Deniz',     color: '#1e88c8', plot: 15, land: 1.60, wind: 0.55, solar: 0.00, desc: 'Denizin ortası: en güçlü rüzgâr ama sadece rüzgâr santrali kurulur, deniz altı kablosu sınırlı.', onlyTech: ['ruzgar'], noFactory: true },
   sanayi: { name: 'Sanayi Bölgesi', color: '#a0522d', plot: 9, land: 1.15, wind: 0.20, solar: 0.18, desc: 'Yüksek talep, hatlar zaten dolu. Darboğaz riski yüksek.' },
   ova:    { name: 'Güney Ovası',    color: '#e6b422', plot: 4, land: 0.85, wind: 0.25, solar: 0.30, desc: 'Bol güneş, ucuz arsa ama tek ve ince bir hatla bağlı.' },
@@ -22,9 +22,13 @@ export const REGIONS = {
 };
 // arsa bedeli (milyon TL): bölgenin taban fiyatı x tesis büyüklüğü
 export function landCost(busId, mw) { return Math.round(REGIONS[BUSES[BUS_IDX[busId]].region].plot * (0.5 + mw / 60) * 10) / 10; }
+// Üretici arsaları: kıyı, açık deniz, dağ, ova. Fabrika arsaları: sanayi ve şehir.
+export const SLOT_REGIONS = { uretici: ['kiyi', 'acik', 'dag', 'ova'], fabrika: ['sanayi', 'sehir'] };
+export function slotOf(busId) { return SLOT_REGIONS.fabrika.includes(BUSES[BUS_IDX[busId]].region) ? 'fabrika' : 'uretici'; }
 export function allowedAt(role, kind, busId) {
   const R = REGIONS[BUSES[BUS_IDX[busId]].region];
-  if (role === 'fabrika') return !R.noFactory;
+  if (slotOf(busId) !== role) return false;
+  if (role === 'fabrika') return true;
   if (R.onlyTech && !R.onlyTech.includes(kind)) return false;
   const T = TECHS[kind];
   if (T && T.only && T.only !== BUSES[BUS_IDX[busId]].region) return false;
@@ -97,6 +101,13 @@ export const TECHS = {
   komur:   { name: 'Kömür (linyit)',icon: '⛏️', capex: 70, fuel: 1150, co2: 1.10, avail: 0.85,  color: '#555555', note: 'Ucuz yakıt, yüksek karbon vergisi.' },
   hidro:   { name: 'Hidroelektrik', icon: '💧', capex: 60, fuel: 60,   co2: 0,    avail: 0.50,  color: '#7fb3d5', note: 'Sadece Dağlar bölgesinde kurulabilir.', only: 'dag' },
 };
+// Teklif fiyatı: her teknoloji için piyasa ortalaması ve izin verilen aralık (±%25, maliyetin altına inemez)
+export const OFFER_REF = { ruzgar: 1400, gunes: 1300, hidro: 1500, komur: 2600, dogalgaz: 3000 };
+export function offerRange(t) {
+  const ref = OFFER_REF[t], mc = techMC(t);
+  const lo = Math.max(mc, Math.round(ref * 0.75 / 10) * 10), hi = Math.min(PRICE_CAP, Math.round(ref * 1.25 / 10) * 10);
+  return { ref: Math.min(hi, Math.max(lo, ref)), lo, hi };
+}
 export function techMC(t) { const T = TECHS[t]; return Math.round(T.fuel + T.co2 * CARBON_TAX); }
 export function techCF(t, region) {
   const T = TECHS[t];
@@ -117,7 +128,7 @@ export const SECTORS = {
 };
 
 export const LIMITS = {
-  producerMW: [20, 80], factoryMW: [10, 40],
+  producerMW: [20, 80], factoryMW: [8, 25],
   offer: [0, PRICE_CAP],        // üretici teklif fiyatı
   bid: [500, 6000],             // fabrikanın esnek yük için ödemeye razı olduğu fiyat
 };
