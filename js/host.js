@@ -14,6 +14,9 @@ const BOT_NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Can', 'Elif', 'Burak', 'Deniz',
 
 export function startHost({ solo = false } = {}) {
   document.body.className = 'host';
+  let showStrip = localStorage.getItem('ee303grid-strip') === '1';
+  const applyStrip = () => document.body.classList.toggle('nostrip', !showStrip);
+  applyStrip();
   document.body.innerHTML = HOST_HTML;
   let S = null;
   try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
@@ -565,11 +568,13 @@ export function startHost({ solo = false } = {}) {
       <button id="mBroker">Başka sunucuya geç</button>
       <button id="mTest">Bu bilgisayarda test telefonu aç</button>` : ''}
       ${S.phase === 'setup' ? '<button id="mBack">Turu yeniden başlat (ayarları sıfırla)</button>' : ''}
+      <button id="mStrip">${showStrip ? 'Piyasa şeridini gizle' : 'Piyasa şeridini göster (kim ne kadar üretiyor/tüketiyor)'}</button>
       <button id="mReset">Yeni oyun (her şeyi sil)</button>
       <button id="mHome">Ana sayfa</button>
       <button id="mClose" class="primary">Kapat</button></div>`;
     const close = () => { o.className = 'overlay'; };
     $('#mClose').onclick = close;
+    $('#mStrip').onclick = () => { showStrip = !showStrip; localStorage.setItem('ee303grid-strip', showStrip ? '1' : '0'); applyStrip(); close(); map.resize?.(); window.dispatchEvent(new Event('resize')); };
     $('#mReset').onclick = () => { close(); resetGame(); };
     $('#mHome').onclick = () => { location.href = location.pathname; if (location.hash) { location.hash = ''; } };
     $('#mBroker') && ($('#mBroker').onclick = () => { close(); S.broker = (S.broker + 1) % BROKERS.length; startNet(S.broker); renderOverlay(); });

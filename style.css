@@ -211,3 +211,8 @@ details.more summary{cursor:pointer;font-weight:600;color:#cbd5e1}details.more[o
 .minimap .bus.me .pname{fill:#facc15;font-size:4.4px}.minimap .bus.me circle:nth-child(2){stroke:#facc15;stroke-width:1.6px}
 .minimap .bus:not(.taken) .bid{fill:#fff}
 .pingbtn{width:100%;margin-top:8px;padding:10px;border-radius:10px;background:#1e293b;color:#facc15;border:1px solid #facc15;font-weight:700}
+/* sol şerit kapalıyken (varsayılan) */
+.host.nostrip main{grid-template-columns:minmax(0,1fr) 380px}.host.nostrip #strip{display:none}
+.host.nostrip .details,.host.nostrip #legend{left:14px!important}.host.nostrip #views{left:14px}
+.host.nostrip .overlay.lobby{left:0}
+@media(max-width:1300px){.host.nostrip main{grid-template-columns:minmax(0,1fr) 330px}}
