@@ -162,8 +162,10 @@ export function createMap(container, { onPick } = {}) {
     clouds = [];
     for (let i = 0; i < 12; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
-      const a = Math.random() * Math.PI * 2, r = 110 + Math.random() * 90;
-      sp.position.set(Math.cos(a) * r, 40 + Math.random() * 35, Math.sin(a) * r); sp.scale.set(70 + Math.random() * 50, 30 + Math.random() * 15, 1);
+      // bulutlar uzakta, ufuk çizgisinde: haritanın üstüne hiç gelmez
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.3, r = 300 + Math.random() * 40;
+      sp.userData.a = a; sp.userData.r = r;
+      sp.position.set(Math.cos(a) * r, 25 + Math.random() * 30, Math.sin(a) * r); sp.scale.set(80 + Math.random() * 50, 30 + Math.random() * 15, 1);
       scene.add(sp); clouds.push(sp);
     }
   }
@@ -670,7 +672,7 @@ export function createMap(container, { onPick } = {}) {
     if (!cl.equals(controls.target)) moveBy(cl.sub(controls.target));
     controls.update();
     if (fallTex) fallTex.offset.y = (fallTex.offset.y + dt * 1.2) % 1;
-    clouds.forEach((c, i) => { c.position.x += dt * (0.6 + (i % 3) * 0.2); if (c.position.x > 220) c.position.x = -220; });
+    clouds.forEach(c => { c.userData.a += dt * 0.004; c.position.x = Math.cos(c.userData.a) * c.userData.r; c.position.z = Math.sin(c.userData.a) * c.userData.r; });
     lineObj.forEach(L => {
       if (L.parts.count) {
         for (let i = 0; i < L.parts.count; i++) {
