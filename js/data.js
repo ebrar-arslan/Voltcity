@@ -133,10 +133,16 @@ export const LIMITS = {
   bid: [500, 6000],             // fabrikanın esnek yük için ödemeye razı olduğu fiyat
 };
 
+export const LAST_ROUND = 5, MOVE_ROUND = 4;
+export const busLockedAt = round => round >= 2 && round !== MOVE_ROUND; // yer 1. turda seçilir, 4. turda taşınılabilir
+export const typeLockedAt = round => round === LAST_ROUND;              // finalde teknoloji/sektör sabit
+export const FAULTS_AT = { 3: 1, 4: 2, 5: 2 };                           // o turda arızalanan hat sayısı
 export const ROUND_INFO = {
-  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Dikkat: seçtiğin YER oyun boyunca sabit kalır ve her bölgeye tek oyuncu girebilir. Yakınında santral/fabrika yoksa hat ücreti ödersin.' },
+  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Seçtiğin YER 3. turun sonuna kadar sabit kalır ve her bölgeye tek oyuncu girebilir. Yakınında santral/fabrika yoksa hat ücreti ödersin.' },
   2: { title: '2. Tur — Gerçek Para', desc: 'Yerin sabit. Arsa bedeli kasandan düşülür, 30 günlük kâr/zarar kasana eklenir. Kasası eksiye düşen iflas eder.' },
-  3: { title: '3. Tur — Final', desc: 'Tesisler kuruldu: yer ve teknoloji sabit. Sadece büyüklüğü ayarlayabilirsin. En çok parası kalan Baş Mühendis olur.' },
+  3: { title: '3. Tur — Arıza!', desc: 'Şebekede bir hat arızalandı ve bu tur kullanılamıyor. Büyüklüğünü ve teklifini yeni duruma göre ayarla.' },
+  4: { title: '4. Tur — Taşınma', desc: 'Hayatta kalanlar yer değiştirebilir! Boşalan arsalara geçebilirsin ama yeni arsanın bedelini ödersin. Bu tur iki hat arızalı.' },
+  5: { title: '5. Tur — Final', desc: 'Yer ve teknoloji sabit, arızalar sürüyor. Sadece büyüklüğü ve teklifini ayarlayabilirsin. En çok parası kalan Baş Mühendis olur.' },
 };
 
 // Hat ücreti: en yakın karşı taraf (üretici için fabrika, fabrika için santral) kaç hat ötede?

@@ -378,7 +378,7 @@ export function createMap(container, { onPick } = {}) {
   function applyActive(activeBuses) {
     const dirty = new Set();
     lineObj.forEach((L, l) => {
-      const on = activeBuses.has(LINES[l][0]) && activeBuses.has(LINES[l][1]);
+      const on = activeBuses.has(LINES[l][0]) && activeBuses.has(LINES[l][1]) && !faultSet.has(l);
       if (on === L.active) return;
       L.active = on; L.grp.visible = on; if (on) L.grow = 0;
       towerOf[l].forEach(([k, i]) => {
@@ -500,6 +500,23 @@ export function createMap(container, { onPick } = {}) {
     }
   }
   function eliminate(ids) { ids.forEach(id => { const o = playerObj.get(id); if (o && !o.collapsed) collapse(o, true); }); }
+
+  /* arızalı hatlar: kırmızı kesik çizgi + uyarı */
+  let faultSet = new Set();
+  const faultGrp = new THREE.Group(); scene.add(faultGrp);
+  function setFaults(list) {
+    faultSet = new Set(list || []);
+    while (faultGrp.children.length) faultGrp.remove(faultGrp.children[0]);
+    faultSet.forEach(l => {
+      const L = lineObj[l];
+      const geo = new THREE.BufferGeometry().setFromPoints(L.curve.getSpacedPoints(60));
+      const ln = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: '#ef4444', dashSize: 1.2, gapSize: 0.9 }));
+      ln.computeLineDistances(); faultGrp.add(ln);
+      const sp = textSprite('⚡ ARIZA', { size: 30, color: '#fff', bg: 'rgba(185,28,28,.95)', scale: 1 });
+      const mid = L.curve.getPoint(0.5); sp.position.set(mid.x, mid.y + 2.5, mid.z); faultGrp.add(sp);
+    });
+    applyActive(new Set([...playerBuses, ...transitBuses]));
+  }
 
   /* sonuçlar */
   let results = null, playerBuses = new Set(), transitBuses = new Set();
@@ -668,7 +685,7 @@ export function createMap(container, { onPick } = {}) {
   new ResizeObserver(resize).observe(container); resize();
   frame();
   return {
-    setPlayers, setResults, eliminate, focus, select, setLineScale, ping,
+    setPlayers, setResults, eliminate, focus, select, setLineScale, ping, setFaults,
     autoRotate(on) { controls.autoRotate = on; },
     view,
   };

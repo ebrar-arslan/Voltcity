@@ -3,7 +3,7 @@ import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW, offerOf } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -84,7 +84,7 @@ export function startHost({ solo = false } = {}) {
     const out = {
       room: S.room, phase: S.phase, round: S.round, t: Date.now(),
       players: list().map(p => ({ id: p.id, name: p.name, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
-      podium: S.podium, scale: previewScale(active()),
+      podium: S.podium, scale: previewScale(active()), faults: S.faults || [],
     };
     if (res && S.phase !== 'setup') {
       out.sys = {
@@ -156,9 +156,9 @@ export function startHost({ solo = false } = {}) {
       if (!TECHS[c.tech]) return null;
       const out = { tech: c.tech, bus, mw: Math.round(clamp(c.mw, LIMITS.producerMW)) };
       // yer ilk turdan sonra sabit; teknoloji finalde sabit
-      if (S.round >= 2 && prev) out.bus = prev.bus;
+      if (busLockedAt(S.round) && prev) out.bus = prev.bus;
       else if (takenBy(p).has(out.bus)) return null;
-      if (S.round === 3 && prev) out.tech = prev.tech;
+      if (typeLockedAt(S.round) && prev) out.tech = prev.tech;
       if (!allowedAt('uretici', out.tech, out.bus)) { if (prev) out.tech = prev.tech; else return null; }
       out.mw = Math.min(out.mw, maxProducerMW(out.tech, out.bus));
       out.offer = offerOf({ tech: out.tech, offer: c.offer });
@@ -166,9 +166,9 @@ export function startHost({ solo = false } = {}) {
     }
     if (!SECTORS[c.sector]) return null;
     const out = { sector: c.sector, bus, mw: Math.round(clamp(c.mw, LIMITS.factoryMW)) };
-    if (S.round >= 2 && prev) out.bus = prev.bus;
+    if (busLockedAt(S.round) && prev) out.bus = prev.bus;
     else if (takenBy(p).has(out.bus)) return null;
-    if (S.round === 3 && prev) out.sector = prev.sector;
+    if (typeLockedAt(S.round) && prev) out.sector = prev.sector;
     if (!allowedAt('fabrika', out.sector, out.bus)) { if (prev) out.sector = prev.sector; else return null; }
     return out;
   }
@@ -187,19 +187,43 @@ export function startHost({ solo = false } = {}) {
   }
   function startRound(n) {
     S.round = n; S.phase = 'setup'; res = null; S.podium = null;
+    S.faults = pickFaults(FAULTS_AT[n] || 0);
+    map.setFaults(S.faults);
     active().forEach(p => {
       p.ok = false; p.auto = false;
       if (p.bot) { p.cfg = botAdjust(p); p.ok = true; }
     });
     map.setResults(null);
     toast(ROUND_INFO[n].title + ' başladı');
+    if (S.faults.length) setTimeout(() => toast(`⚡ ARIZA: ${S.faults.map(l => lineName(l)).join(', ')} bu tur devre dışı!`, 'bad'), 900);
     renderAll(); publish(true);
+  }
+  // rastgele hat arızası: tüm şebeke bağlı kalacak şekilde seçilir (oyun asla kopmaz)
+  function pickFaults(k) {
+    if (!k) return [];
+    const connected = out => {
+      const seen = new Set([BUSES[0].id]), q = [BUSES[0].id];
+      while (q.length) { const u = q.pop(); LINES.forEach(([f, t], l) => { if (out.has(l)) return; const v = f === u ? t : t === u ? f : null; if (v != null && !seen.has(v)) { seen.add(v); q.push(v); } }); }
+      return seen.size === BUSES.length;
+    };
+    // tercihen oyuncuların kullandığı hatlar (iki ucu dolu)
+    const used = new Set(list().filter(p => p.cfg && !p.out).map(p => p.cfg.bus));
+    const pref = LINES.map((L, l) => l).filter(l => used.has(LINES[l][0]) && used.has(LINES[l][1]));
+    const pool = [...pref.sort(() => Math.random() - 0.5), ...LINES.map((L, l) => l).sort(() => Math.random() - 0.5)];
+    const out = new Set();
+    for (const l of pool) { if (out.size >= k) break; if (out.has(l)) continue; out.add(l); if (!connected(out)) out.delete(l); }
+    return [...out];
   }
   function botAdjust(p) {
     const prevR = S.hist[S.round - 1]?.[p.id];
     if (!p.cfg) return botConfig(p.role, undefined, undefined, takenBy(p));
     const c = { ...p.cfg };
-    if (S.round === 3) {
+    if (S.round === MOVE_ROUND && prevR && prevR.profit < 0 && Math.random() < 0.6) {
+      // zarar eden bot taşınmayı dener
+      const moved = botConfig(p.role, undefined, undefined, takenBy(p));
+      return moved;
+    }
+    if (S.round === LAST_ROUND) {
       if (p.role === 'uretici') { if (prevR?.warn?.length) c.mw = Math.max(20, c.mw - 10); }
       else if (prevR?.warn?.length) c.mw = Math.max(10, c.mw - 8);
       return c;
@@ -217,7 +241,7 @@ export function startHost({ solo = false } = {}) {
     showComputing();
     await new Promise(r => setTimeout(r, 400));
     const t0 = performance.now();
-    res = runRound(ps.map(p => ({ id: p.id, role: p.role, cfg: p.cfg })));
+    res = runRound(ps.map(p => ({ id: p.id, role: p.role, cfg: p.cfg })), { outLines: S.faults || [] });
     const dt = performance.now() - t0;
     if (res.error) { toast(res.error); S.phase = 'setup'; renderAll(); return; }
     await computingLog(res, dt);
@@ -225,7 +249,9 @@ export function startHost({ solo = false } = {}) {
     let outs = [];
     ps.forEach(p => {
       const r = res.results[p.id];
-      const land = S.round <= 2 ? landCost(p.cfg.bus, p.cfg.mw) : 0;
+      // arsa: 2. turda bir kez; 4. turda taşınan yeni arsasını öder
+      const land = S.round <= 2 || (S.round === MOVE_ROUND && p.landBus && p.cfg.bus !== p.landBus) ? landCost(p.cfg.bus, p.cfg.mw) : 0;
+      if (S.round >= 2 && land > 0) p.landBus = p.cfg.bus;
       const delta = r.profit * PERIOD_DAYS / 1e6;
       r.cashBefore = cashOf(p); r.land = land; r.delta = delta; r.cashAfter = r.cashBefore - land + delta;
       r.practice = S.round === 1;
@@ -237,7 +263,7 @@ export function startHost({ solo = false } = {}) {
       }
     });
     S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail, warn: r.warn }]));
-    if (S.round === 3) {
+    if (S.round === LAST_ROUND) {
       S.podium = ps.filter(p => !p.out).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
     }
     S.phase = 'results';
@@ -256,7 +282,7 @@ export function startHost({ solo = false } = {}) {
     if (!confirmBox('Yeni oyun başlatılsın mı? Tüm oyuncular ve sonuçlar silinir.', () => {
       const keepSolo = S.solo;
       S = freshState(keepSolo); res = null; save();
-      map.setResults(null); map.setPlayers([]);
+      map.setResults(null); map.setPlayers([]); map.setFaults([]);
       if (!solo) startNet(0);
       renderAll();
     })) return;
@@ -276,7 +302,7 @@ export function startHost({ solo = false } = {}) {
     $('#top').innerHTML = `
       <div class="brand"><b>Voltaşehir</b><span>EE303 · Şebeke & Darboğaz Oyunu</span></div>
       <div class="round">${ri ? `<b>${esc(ri.title)}</b><span>${esc(phaseText())}</span>` : '<b>Lobi</b><span>Oyuncular katılıyor</span>'}</div>
-      <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}</div>
+      <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}${S.faults?.length ? `<span class="fault">⚡ Arıza: ${S.faults.map(l => `${LINES[l][0]}–${LINES[l][1]}`).join(', ')}</span>` : ''}</div>
       <div class="code" title="Oda kodu">${solo ? '' : `Kod <b>${esc(S.room)}</b>`}</div>
       <div class="pill ${st[1]}">${st[0]}</div>`;
   }
@@ -290,8 +316,8 @@ export function startHost({ solo = false } = {}) {
   function primaryButton() {
     if (S.phase === 'lobby') return `<button class="primary" id="btnStart" ${list().length < 2 ? 'disabled' : ''}>1. Turu başlat ▶</button>`;
     if (S.phase === 'setup') return `<button class="primary" id="btnCompute">Hesapla ⚡ (ED + AC güç akışı)</button>`;
-    if (S.phase === 'results' && S.round < 3) return `<button class="primary" id="btnNext">${S.round + 1}. Tura geç ▶</button>`;
-    if (S.phase === 'results' && S.round === 3) return `<button class="primary" id="btnFinal">Baş Mühendisi açıkla 🏆</button>`;
+    if (S.phase === 'results' && S.round < LAST_ROUND) return `<button class="primary" id="btnNext">${S.round + 1}. Tura geç ▶</button>`;
+    if (S.phase === 'results' && S.round === LAST_ROUND) return `<button class="primary" id="btnFinal">Baş Mühendisi açıkla 🏆</button>`;
     if (S.phase === 'final') return `<button class="primary" id="btnReset">Yeni oyun</button>`;
     return '';
   }
@@ -353,6 +379,7 @@ export function startHost({ solo = false } = {}) {
           <div><span>Karşılanamayan talep</span><b>${f1(res.unserved)} MW</b><small>${res.islands > 1 ? `şebeke ${res.islands} adaya bölündü` : 'tek parça şebeke'}</small></div>
           <div><span>Ortalama bara fiyatı</span><b>${tl(lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length))} TL</b><small>en düşük ${tl(Math.min(...lm))} · en yüksek ${tl(Math.max(...lm))}</small></div>
         </div>
+        ${S.faults?.length ? `<h3>⚡ Arızalı hatlar</h3><ul class="blist">${S.faults.map(l => `<li data-pick="line:${l}"><b>${esc(lineName(l))}</b><small class="why">Bu tur devre dışı. Akış başka yollardan dolaşmak zorunda kaldı.</small></li>`).join('')}</ul>` : ''}
         <h3>🚧 Bağlayıcı hatlar (darboğaz)</h3>
         <ul class="blist">${bind || '<li class="empty">Bağlayıcı hat yok: şebeke rahat.</li>'}</ul>
         <h3>📍 Baralara göre fiyat (LMP, TL/MWh)</h3>
@@ -589,6 +616,7 @@ export function startHost({ solo = false } = {}) {
 
   // bir önceki oturumdan devam
   if (S.phase === 'computing') S.phase = res ? 'results' : 'setup';
+  map.setFaults(S.faults || []);
   if (res) { map.setPlayers(list()); map.setResults(res, {}); }
   renderAll();
   startNet(S.broker);

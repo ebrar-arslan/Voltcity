@@ -85,8 +85,8 @@ function networkScale(totalDemand) { return Math.max(0.35, totalDemand / 200); }
 
 // Aktif topoloji: sadece oyuncuların seçtiği baralar ve iki ucu da aktif hatlar.
 // Her ada (bağlı bileşen) kendi referans barasıyla ayrı dengelenir.
-function topology(activeBus) {
-  const act = LINES.map(([f, t]) => activeBus[BUS_IDX[f]] && activeBus[BUS_IDX[t]]);
+function topology(activeBus, out = new Set()) {
+  const act = LINES.map(([f, t], l) => !out.has(l) && activeBus[BUS_IDX[f]] && activeBus[BUS_IDX[t]]);
   const comp = new Int32Array(N).fill(-1), comps = [];
   for (let s0 = 0; s0 < N; s0++) {
     if (!activeBus[s0] || comp[s0] >= 0) continue;
@@ -345,7 +345,8 @@ export function runRound(players, opts = {}) {
   const activeBus = new Array(N).fill(false);
   players.forEach(p => { if (p.cfg) activeBus[BUS_IDX[p.cfg.bus]] = true; });
   // kopuk adaları en kısa yoldan (boş bölgeler üzerinden) bağla
-  let topo = topology(activeBus);
+  const outLines = new Set(opts.outLines || []);
+  let topo = topology(activeBus, outLines);
   const transit = [];
   for (let guard = 0; topo.comps.length > 1 && guard < N; guard++) {
     const start = topo.comps[0], par = new Int32Array(N).fill(-2), q = [...start];
@@ -353,7 +354,8 @@ export function runRound(players, opts = {}) {
     let hit = -1;
     for (let k = 0; k < q.length && hit < 0; k++) {
       const u = q[k];
-      for (const [f, t] of LINES) {
+      for (const [l, [f, t]] of LINES.entries()) {
+        if (outLines.has(l)) continue;
         const i = BUS_IDX[f], j = BUS_IDX[t], v = i === u ? j : j === u ? i : -1;
         if (v < 0 || par[v] !== -2) continue;
         par[v] = u; q.push(v);
@@ -362,7 +364,7 @@ export function runRound(players, opts = {}) {
     }
     if (hit < 0) break;
     for (let v = par[hit]; v >= 0 && par[v] !== -1; v = par[v]) { if (!activeBus[v]) { activeBus[v] = true; transit.push(BUSES[v].id); } }
-    topo = topology(activeBus);
+    topo = topology(activeBus, outLines);
   }
 
   const gens = prods.map(p => {
@@ -527,7 +529,7 @@ export function runRound(players, opts = {}) {
     const sFrom = Math.hypot(a.pij, a.qij), sTo = Math.hypot(a.pji, a.qji);
     const P = ac.converged ? (a.pij - a.pji) / 2 : base.flows[l];
     return {
-      from: L[0], to: L[1], active: topo.act[l], trafo: L[6] === 1, cable: L[6] === 2, limit: limits[l], dcFlow: base.flows[l],
+      from: L[0], to: L[1], active: topo.act[l], fault: outLines.has(l), trafo: L[6] === 1, cable: L[6] === 2, limit: limits[l], dcFlow: base.flows[l],
       P, Pij: a.pij, Qij: a.qij, Pji: a.pji, Qji: a.qji, loss: a.loss, qloss: a.qloss,
       loading: topo.act[l] ? Math.max(sFrom, sTo) / limits[l] : 0, dcLoading: Math.abs(base.flows[l]) / limits[l],
       binding: binding.some(b => b.line === l), shadow: binding.find(b => b.line === l)?.shadow || 0,
