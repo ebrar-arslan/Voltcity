@@ -3,13 +3,14 @@ import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW, offerOf } from './engine.js';
 import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
 } from './common.js';
 
 const KEY = 'ee303grid-host';
+const dn = p => `${p.avatar ? p.avatar + ' ' : ''}${p.name}`;
 const BOT_NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Can', 'Elif', 'Burak', 'Deniz', 'Selin', 'Emre', 'Ece', 'Kerem', 'Defne', 'Mert', 'İrem', 'Onur', 'Naz', 'Arda', 'Duru', 'Tolga', 'Yağmur', 'Kaan', 'Ada', 'Efe', 'Lara', 'Barış', 'Melis', 'Umut', 'Cansu', 'Ozan', 'Pelin'];
 
 export function startHost({ solo = false } = {}) {
@@ -83,7 +84,7 @@ export function startHost({ solo = false } = {}) {
   function publicState() {
     const out = {
       room: S.room, phase: S.phase, round: S.round, t: Date.now(),
-      players: list().map(p => ({ id: p.id, name: p.name, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
+      players: list().map(p => ({ id: p.id, name: p.name, avatar: p.avatar, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
       podium: S.podium, scale: previewScale(active()), faults: S.faults || [],
     };
     if (res && S.phase !== 'setup') {
@@ -110,11 +111,12 @@ export function startHost({ solo = false } = {}) {
       let p = S.players[pid];
       if (!p) {
         if (S.round >= 2) return; // eleme sonrası katılım yok
-        p = S.players[pid] = { id: pid, name: uniqueName(name, pid), role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now(), cash: START_CASH, ledger: [] };
+        p = S.players[pid] = { id: pid, name: uniqueName(name, pid), avatar: AVATARS.includes(d.avatar) ? d.avatar : AVATARS[0], role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now(), cash: START_CASH, ledger: [] };
         S.order.push(pid);
-        toast(`${p.name} katıldı (${roleLabel(p.role)})`);
+        toast(`${dn(p)} katıldı (${roleLabel(p.role)})`);
         renderAll();
       } else if (p.name !== name && S.phase === 'lobby') { p.name = uniqueName(name, pid); renderAll(); }
+      if (p && AVATARS.includes(d.avatar) && p.avatar !== d.avatar) { p.avatar = d.avatar; renderAll(); }
       p.seen = Date.now();
       publish();
     } else if (d.t === 'cfg') {
@@ -178,8 +180,11 @@ export function startHost({ solo = false } = {}) {
     for (let i = 0; i < n; i++) {
       const id = 'bot' + Math.random().toString(36).slice(2, 8);
       const used = new Set(list().map(p => p.name));
-      let nm = BOT_NAMES.find(x => !used.has('🤖 ' + x)) || ('Bot' + i);
-      const p = { id, name: '🤖 ' + nm, role: assignRole(), cfg: null, ok: false, out: false, bot: true, cash: START_CASH, ledger: [] };
+      let nm = BOT_NAMES.find(x => !used.has(x)) || ('Bot' + i);
+      const usedA = new Set(list().map(p => p.avatar));
+      const freeA = AVATARS.filter(a => !usedA.has(a));
+      const avatar = (freeA.length ? freeA : AVATARS)[Math.floor(Math.random() * (freeA.length || AVATARS.length))];
+      const p = { id, name: nm, avatar, role: assignRole(), cfg: null, ok: false, out: false, bot: true, cash: START_CASH, ledger: [] };
       S.players[id] = p; S.order.push(id);
       if (S.phase === 'setup') { p.cfg = botConfig(p.role, undefined, undefined, takenBy(p)); p.ok = true; }
     }
@@ -354,7 +359,7 @@ export function startHost({ solo = false } = {}) {
       const item = p => {
         const st = p.out ? '<span class="tag bad">elendi</span>' : S.phase === 'setup' ? (p.ok ? '<span class="tag ok">✓ onaylı</span>' : p.cfg ? '<span class="tag warn">düzenliyor</span>' : '<span class="tag">bekliyor</span>') : '';
         const r = res?.results[p.id];
-        return `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}"><div><b>${esc(p.name)}</b><small>${esc(typeLabel(p))}${p.cfg ? ' · ' + esc(busName(p.cfg.bus)) + ' · ' + p.cfg.mw + ' MW' : ''}</small></div>${st}</li>`;
+        return `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}"><div><b>${esc(dn(p))}</b><small>${esc(typeLabel(p))}${p.cfg ? ' · ' + esc(busName(p.cfg.bus)) + ' · ' + p.cfg.mw + ' MW' : ''}</small></div>${st}</li>`;
       };
       return `<h3>⚡ Üreticiler (${g('uretici').length})</h3><ul class="plist">${g('uretici').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>
               <h3>🏭 Fabrikalar (${g('fabrika').length})</h3><ul class="plist">${g('fabrika').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>`;
@@ -362,7 +367,7 @@ export function startHost({ solo = false } = {}) {
     if (!res) return `<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>${tab === 'bottleneck' ? regionLegend() : ''}`;
     if (tab === 'bottleneck') {
       const lm = res.lmp.filter(v => v != null);
-      const whoAt = bus => list().filter(p => p.cfg?.bus === bus && !p.out).map(p => `${p.role === 'uretici' ? '⚡' : '🏭'}${esc(p.name)}`).join(', ') || 'kimse yok';
+      const whoAt = bus => list().filter(p => p.cfg?.bus === bus && !p.out).map(p => `${p.role === 'uretici' ? '⚡' : '🏭'}${esc(dn(p))}`).join(', ') || 'kimse yok';
       const maxL = Math.max(1, ...lm);
       const lmpRows = BUSES.map((b, n) => ({ b, v: res.lmp[n] })).filter(x => x.v != null).sort((a, b) => b.v - a.v);
       const bind = res.binding.map(b => {
@@ -401,7 +406,7 @@ export function startHost({ solo = false } = {}) {
       const rk = list().filter(p => res.results[p.id] || p.out).map(p => ({ p, r: res.results[p.id], cash: res.results[p.id]?.cashAfter ?? cashOf(p) }))
         .sort((a, b) => (a.p.out - b.p.out) || b.cash - a.cash);
       return `<p class="muted small">Herkes ${START_CASH} M TL ile başladı. Arsa bedeli 2. turda ödenir, her tur ${PERIOD_DAYS} günlük kâr/zarar kasaya eklenir. Kasası eksiye düşen iflas eder. ${S.round === 1 ? '<b>1. tur antrenman: kasalar değişmedi, aşağıdakiler "olsaydı" hesabıdır.</b>' : ''}</p>
-        <ol class="rank">${rk.map(({ p, r, cash }, i) => `<li data-pick="player:${esc(p.id)}" class="${i < 3 && !p.out ? 'top' : ''} ${p.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(p.name)}<small>${esc(typeLabel(p))}${r ? ` · bu tur ${r.delta >= 0 ? '+' : ''}${mm(r.delta)}${r.land ? `, arsa −${mm(r.land)}` : ''}` : ''}</small></div><span class="cash ${cash < 0 ? 'neg' : ''}">${mm(cash)}</span></li>`).join('')}</ol>`;
+        <ol class="rank">${rk.map(({ p, r, cash }, i) => `<li data-pick="player:${esc(p.id)}" class="${i < 3 && !p.out ? 'top' : ''} ${p.out ? 'out' : ''}"><b>${i + 1}</b><div>${esc(dn(p))}<small>${esc(typeLabel(p))}${r ? ` · bu tur ${r.delta >= 0 ? '+' : ''}${mm(r.delta)}${r.land ? `, arsa −${mm(r.land)}` : ''}` : ''}</small></div><span class="cash ${cash < 0 ? 'neg' : ''}">${mm(cash)}</span></li>`).join('')}</ol>`;
     }
     return '';
   }
@@ -419,11 +424,11 @@ export function startHost({ solo = false } = {}) {
     const totAvail = prods.reduce((a, x) => a + x.avail, 0), totGen = showRes ? prods.reduce((a, x) => a + (x.r?.P || 0), 0) : null;
     const totDem = facts.reduce((a, x) => a + x.p.cfg.mw, 0), totSrv = showRes ? facts.reduce((a, x) => a + (x.r?.served || 0), 0) : null;
     const prodRow = ({ p, avail, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
-        <div class="nm"><b>${esc(p.name)}</b><small>${TECHS[p.cfg.tech].icon} ${esc(TECHS[p.cfg.tech].name)} · B${p.cfg.bus}</small></div>
+        <div class="nm"><b>${esc(dn(p))}</b><small>${TECHS[p.cfg.tech].icon} ${esc(TECHS[p.cfg.tech].name)} · B${p.cfg.bus}</small></div>
         <div class="mw"><i class="cap" style="width:${100 * avail / mx}%"></i>${r ? `<i class="use" style="width:${100 * r.P / mx}%"></i>` : ''}<span>${r ? `${f1(r.P)}/${f1(avail)}` : f1(avail)} MW</span></div>
         <div class="pr"><b>${r ? tl(r.lmp) : tl(offerOf(p.cfg))}</b><small>${r ? `teklif ${tl(r.offer)}` : 'teklif'}</small></div></li>`;
     const factRow = ({ p, r }) => `<li data-pick="player:${esc(p.id)}" class="${p.out ? 'out' : ''}">
-        <div class="nm"><b>${esc(p.name)}</b><small>${SECTORS[p.cfg.sector].icon} ${esc(SECTORS[p.cfg.sector].name)} · B${p.cfg.bus}</small></div>
+        <div class="nm"><b>${esc(dn(p))}</b><small>${SECTORS[p.cfg.sector].icon} ${esc(SECTORS[p.cfg.sector].name)} · B${p.cfg.bus}</small></div>
         <div class="mw"><i class="cap dem" style="width:${100 * p.cfg.mw / mx}%"></i>${r ? `<i class="use dem" style="width:${100 * r.served / mx}%"></i>` : ''}<span>${r ? `${f1(r.served)}/${p.cfg.mw}` : p.cfg.mw} MW</span></div>
         <div class="pr"><b>${r ? tl(r.lmp) : '—'}</b><small>${r ? 'bara fiyatı' : 'fiyat sonuçta'}</small></div></li>`;
     const waiting = list().filter(p => !p.cfg && !p.out).length;
@@ -456,7 +461,7 @@ export function startHost({ solo = false } = {}) {
             <h1>Voltaşehir'in elektriğini siz yöneteceksiniz</h1>
             <p>Telefonunla QR kodu okut ya da adresi aç. Rolün (üretici ya da fabrika) rastgele verilecek. Yerini, teknolojini ve fiyatını sen seçeceksin; sonra gerçek bir AC güç akışı herkesin kaderini belirleyecek.</p>
             ${solo ? '<p class="muted">Solo prova: önce "📱 Ben de oynayayım" ile kendi telefonunu aç ve adını yaz, sonra "🤖 5 bot ekle" ile sınıfı doldur ve turu başlat.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
-            <div class="chips">${ps.map(p => `<span class="chip ${p.role}">${esc(p.name)}</span>`).join('') || '<span class="muted">Henüz kimse yok…</span>'}</div>
+            <div class="chips">${ps.map(p => `<span class="chip ${p.role}">${esc(dn(p))}</span>`).join('') || '<span class="muted">Henüz kimse yok…</span>'}</div>
           </div>
           ${solo ? '' : `<div class="qr">${qrSvg(url)}</div>`}
         </div></div>`;
@@ -510,7 +515,7 @@ export function startHost({ solo = false } = {}) {
     if (S.phase === 'final') return;
     const o = $('#overlay');
     o.className = 'overlay show';
-    o.innerHTML = `<div class="card elim"><h2>💥 İflas edenler</h2><ul>${ids.map(id => { const p = S.players[id]; return `<li><b>${esc(p.name)}</b> <small>${esc(typeLabel(p))}</small><span>${esc(p.why)}</span></li>`; }).join('')}</ul><button id="elClose">Tamam</button></div>`;
+    o.innerHTML = `<div class="card elim"><h2>💥 İflas edenler</h2><ul>${ids.map(id => { const p = S.players[id]; return `<li><b>${esc(dn(p))}</b> <small>${esc(typeLabel(p))}</small><span>${esc(p.why)}</span></li>`; }).join('')}</ul><button id="elClose">Tamam</button></div>`;
     $('#elClose').onclick = () => { o.className = 'overlay'; };
   }
 
@@ -531,7 +536,7 @@ export function startHost({ solo = false } = {}) {
         v && v.shed > 0.01 && ['Kesilen yük', `${f1(v.shed)} MW`, 'bad'],
         v && !v.active && ['Durum', 'Kullanılmıyor (burada oyuncu yok)'],
         ['Rüzgâr / güneş KF', `${pct(REGIONS[B.region].wind)} / ${pct(REGIONS[B.region].solar)}`],
-        ['Bağlı tesisler', here.map(p => esc(p.name)).join(', ') || '—'],
+        ['Bağlı tesisler', here.map(p => esc(dn(p))).join(', ') || '—'],
       ]);
     } else if (selected.kind === 'line') {
       const l = selected.id, L = LINES[l], r = res?.lines[l];
@@ -550,7 +555,7 @@ export function startHost({ solo = false } = {}) {
       const p = S.players[selected.id]; if (!p) { selected = null; return renderDetails(); }
       const r = res?.results[p.id];
       const nm = id => (id === '__import' ? 'Ulusal şebeke' : S.players[id]?.name || '?');
-      html = `<h3>${esc(p.name)}</h3><p class="muted">${roleLabel(p.role)} · ${esc(typeLabel(p))}${p.out ? ' · <b class="bad">İFLAS</b>' : ''}</p><p class="small muted">Para bilgisi gizli: herkes kendi kasasını telefonunda görür.</p>`;
+      html = `<h3>${esc(dn(p))}</h3><p class="muted">${roleLabel(p.role)} · ${esc(typeLabel(p))}${p.out ? ' · <b class="bad">İFLAS</b>' : ''}</p><p class="small muted">Para bilgisi gizli: herkes kendi kasasını telefonunda görür.</p>`;
       if (!p.cfg) html += '<p class="muted">Henüz ayar yapmadı.</p>';
       else if (p.role === 'uretici') html += rows([
         ['Konum', esc(busName(p.cfg.bus))],

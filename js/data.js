@@ -166,3 +166,8 @@ export function lineFeeFor(role, bus, players, selfId) {
   if (best === Infinity) return { hops: null, fee: 0 };
   return { hops: best, fee: Math.max(0, best - 1) * LINE_FEE };
 }
+
+// Oyuncu karakterleri
+export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', '🦄', '🐧', '🐵', '🐰', '🐻', '🐶', '🐱', '🐲', '🦉', '🐢', '🦋', '🐝', '🦈', '🐳', '🦩', '🐺', '🦔'];
+// harita renkleri: parlak ve birbirinden çok farklı
+export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };

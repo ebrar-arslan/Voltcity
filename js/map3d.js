@@ -1,7 +1,7 @@
 // Voltaşehir 3B haritası: arazi, trafo merkezleri, hatlar, tesisler, güç akışı parçacıkları
 import * as THREE from '../vendor/three.module.min.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
-import { BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS } from './data.js';
+import { BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, ROLE_COLOR } from './data.js';
 
 const LAND = BUSES.filter(b => b.region !== 'acik');
 const coastX = z => -32 + 2.5 * Math.sin(z * 0.09) + 1.5 * Math.cos(z * 0.23);
@@ -94,6 +94,32 @@ function textSprite(text, { size = 34, color = '#fff', bg = 'rgba(15,20,30,.78)'
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
   const k = 0.042 * scale; sp.scale.set(c.width * k, c.height * k, 1);
   sp.renderOrder = 10;
+  return sp;
+}
+// Harita iğnesi: üstte ad etiketi, altında karakterli yuvarlak baş ve sivri uç (alt uç = konum)
+function pinSprite(name, avatar, color, badge = '') {
+  const S = 2; // çözünürlük
+  const c = document.createElement('canvas'); const ctx = c.getContext('2d');
+  const font = `700 ${30 * S}px "Inter", system-ui, sans-serif`;
+  ctx.font = font; const tw = ctx.measureText(name).width;
+  const W = Math.max(tw + 40 * S, 120 * S), tagH = 46 * S, R = 44 * S, stem = 34 * S;
+  c.width = Math.ceil(W); c.height = Math.ceil(tagH + 10 * S + 2 * R + stem + 6 * S);
+  const cx = c.width / 2;
+  // ad etiketi
+  ctx.font = font; ctx.fillStyle = '#ffffff'; roundRect(ctx, (c.width - tw - 32 * S) / 2, 0, tw + 32 * S, tagH, 14 * S); ctx.fill();
+  ctx.lineWidth = 4 * S; ctx.strokeStyle = color; ctx.stroke();
+  ctx.fillStyle = '#0b1220'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(name, cx, tagH / 2 + S);
+  // iğne
+  const hy = tagH + 10 * S + R;
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(cx, hy, R, Math.PI * 0.8, Math.PI * 0.2); ctx.lineTo(cx, hy + R + stem); ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 5 * S; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx, hy, R * 0.74, 0, Math.PI * 2); ctx.fill();
+  ctx.font = `${R * 1.0}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillText(avatar || '⚡', cx, hy + 3 * S);
+  if (badge) { ctx.font = `${22 * S}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#0b1220'; ctx.beginPath(); ctx.arc(cx + R * 0.85, hy - R * 0.7, 17 * S, 0, Math.PI * 2); ctx.fill(); ctx.fillText(badge, cx + R * 0.85, hy - R * 0.68); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const k = 0.03; sp.scale.set(c.width * k, c.height * k, 1); sp.center.set(0.5, 0);
+  sp.renderOrder = 11;
   return sp;
 }
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
@@ -314,7 +340,7 @@ export function createMap(container, { onPick } = {}) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.16, 6, 32), new THREE.MeshBasicMaterial({ color: REGIONS[b.region].color }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.35; g2.add(ring);
     // boş arsa: sadece nokta (yeşil üretici, turuncu fabrika arsası)
-    const slotCol = ['sanayi', 'sehir'].includes(b.region) ? '#f97316' : '#22c55e';
+    const slotCol = ROLE_COLOR[['sanayi', 'sehir'].includes(b.region) ? 'fabrika' : 'uretici'];
     const ghost = new THREE.Group();
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.25, 20), new THREE.MeshBasicMaterial({ color: slotCol }));
     disc.position.y = 0.2; ghost.add(disc);
@@ -443,8 +469,8 @@ export function createMap(container, { onPick } = {}) {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 5, 3.4), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 2;
     hit.userData = { kind: 'player', id: p.id }; g.add(hit);
     const icon = p.role === 'uretici' ? (TECHS[c.tech]?.icon || '') : (SECTORS[c.sector]?.icon || '');
-    const label = textSprite(`${icon} ${p.name}`, { size: 34, scale: 1.15, bg: p.role === 'uretici' ? 'rgba(20,83,45,.92)' : 'rgba(154,52,18,.92)', border: '#ffffff' });
-    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 10 : 6; g.add(label);
+    const label = pinSprite(p.name, p.avatar, ROLE_COLOR[p.role], icon);
+    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 7.5 : 3.2; g.add(label);
     return { g, hit, anim, label, sig: '' , icon };
   }
   const feederGrp = new THREE.Group(); scene.add(feederGrp);
@@ -464,7 +490,7 @@ export function createMap(container, { onPick } = {}) {
       list.sort((a, b) => (a.id < b.id ? -1 : 1));
       list.forEach((p, i) => {
         seen.add(p.id);
-        const sig = [p.role, p.cfg.tech || p.cfg.sector, p.cfg.bus, p.name].join('|');
+        const sig = [p.role, p.cfg.tech || p.cfg.sector, p.cfg.bus, p.name, p.avatar].join('|');
         let o = playerObj.get(p.id);
         if (o && o.sig !== sig) { scene.remove(o.g); playerObj.delete(p.id); o = null; }
         if (!o) { o = buildFacility(p); o.sig = sig; scene.add(o.g); playerObj.set(p.id, o); pickables.push(o.hit); o.growT = 0; o.g.scale.setScalar(0.01); }
@@ -476,7 +502,7 @@ export function createMap(container, { onPick } = {}) {
         const gy = B.region === 'acik' ? 0 : heightAt(x, z); o.g.position.set(x, gy, z);
         o.g.rotation.y = -ang;
         const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, gy + 0.8, z), new THREE.Vector3(B.x, busTop(B) + 1.2, B.z)]);
-        feederGrp.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: p.role === 'uretici' ? '#4ade80' : '#f87171', transparent: true, opacity: 0.7 })));
+        feederGrp.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: ROLE_COLOR[p.role], transparent: true, opacity: 0.7 })));
         o.out = !!p.out;
         if (p.out && !o.collapsed) collapse(o, false);
       });

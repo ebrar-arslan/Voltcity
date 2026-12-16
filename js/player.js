@@ -1,7 +1,7 @@
 // Telefon (oyuncu) ekranı
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, offerRange, OFFER_REF, slotOf, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, offerRange, OFFER_REF, slotOf, AVATARS, ROLE_COLOR, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, pct, busName, typeLabel, roleLabel, rows, tipsFor,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -44,7 +44,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const m = { ok: ['Bağlı', 'ok'], connecting: ['Bağlanıyor…', 'warn'], reconnect: ['Yeniden bağlanıyor…', 'warn'], offline: ['Bağlantı yok', 'bad'], error: ['Bağlantı hatası', 'bad'] }[conn] || ['…', 'warn'];
     const c = $('#conn'); c.className = 'pill ' + m[1]; c.textContent = m[0];
   }
-  function sendJoin() { if (me.name && net?.connected()) net.pub(room + '/up', { t: 'join', pid: me.pid, name: me.name }); }
+  function sendJoin() { if (me.name && net?.connected()) net.pub(room + '/up', { t: 'join', pid: me.pid, name: me.name, avatar: me.avatar }); }
   setInterval(() => { if (me.name && (!myP() || Math.random() < 0.15)) sendJoin(); }, 4000);
   let cfgTimer = null;
   function sendCfg(ok = false) {
@@ -86,7 +86,11 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     if (!me.name || (!p && st && st.round >= 2)) {
       if (st && st.round >= 2 && me.name && !p) { s.innerHTML = `<div class="card center"><h2>Oyun ilerledi</h2><p>Eleme turları başladığı için yeni oyuncu alınmıyor. Sonuçları projeksiyondan izleyebilirsin.</p></div>`; return; }
       s.innerHTML = `<div class="card"><h2>Oyuna katıl</h2><p class="muted">Oda ${esc(room)}</p>
-        <form id="jf"><label>Adın (sınıfta görünecek)<input id="nm" maxlength="16" autocomplete="nickname" value="${esc(me.name)}" required></label><button class="primary" type="submit">Katıl</button></form></div>`;
+        <form id="jf"><label>Adın (sınıfta görünecek)<input id="nm" maxlength="16" autocomplete="nickname" value="${esc(me.name)}" required></label>
+        <p class="lbl">Karakterini seç</p><div class="avatars">${AVATARS.map(a => `<button type="button" class="av ${me.avatar === a ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+        <button class="primary" type="submit">Katıl</button></form></div>`;
+      if (!AVATARS.includes(me.avatar)) me.avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
+      $('#jf').querySelectorAll('[data-av]').forEach(b => { b.classList.toggle('on', b.dataset.av === me.avatar); b.onclick = () => { me.avatar = b.dataset.av; $('#jf').querySelectorAll('[data-av]').forEach(x => x.classList.toggle('on', x === b)); }; });
       $('#jf').onsubmit = e => { e.preventDefault(); me.name = $('#nm').value.trim().slice(0, 16); if (!me.name) return; saveMe(); sendJoin(); render(); };
       return;
     }
@@ -188,9 +192,9 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       const taken = setup && q && !me2;
       const kind = p?.role === 'uretici' ? d.tech : d.sector;
       const ok = !taken && (!setup || !p || !mineRole || !kind || allowedAt(p.role, kind, b.id));
-      const col = slotOf(b.id) === 'uretici' ? '#22c55e' : '#f97316';
-      const icon = q ? (q.role === 'uretici' ? (TECHS[q.cfg.tech]?.icon || '⚡') : (SECTORS[q.cfg.sector]?.icon || '🏭')) : '';
-      const label = me2 ? 'SEN' : q ? esc(q.name.replace('🤖 ', '')).slice(0, 8) : '';
+      const col = ROLE_COLOR[slotOf(b.id)];
+      const icon = q ? (q.avatar || (q.role === 'uretici' ? '⚡' : '🏭')) : '';
+      const label = me2 ? 'SEN' : q ? esc(q.name).slice(0, 8) : '';
       return `<g data-bus="${b.id}" class="bus ${sel === b.id ? 'sel' : ''} ${ok ? '' : 'no'} ${taken ? 'taken' : ''} ${me2 ? 'me' : ''}" transform="translate(${b.x},${b.z})"><circle r="8" class="hit"/><circle r="${q ? 5 : 3.6}" fill="${q ? col : '#0b1220'}" stroke="${col}" stroke-width="${q ? .6 : 1.2}"/><text y="1.8" class="bid">${q ? icon : b.id}</text>${label ? `<text y="10" class="pname">${label}</text>` : ''}</g>`;
     }).join('');
     return `<svg viewBox="-74 -54 140 118" class="minimap"><rect x="-80" y="-56" width="160" height="120" fill="#4d8a3c"/>${sea}${river}${peaks}${ls}${bs}</svg>`;
@@ -324,7 +328,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     ]);
     // darboğazlar: kim kimle, hangi hatta
     const here = bus => st.players.filter(q => q.cfg?.bus === bus && !q.out);
-    const who = bus => here(bus).map(q => `${q.role === 'uretici' ? '⚡' : '🏭'}${q.id === p.id ? '<b>Sen</b>' : esc(q.name)}`).join(', ') || '<i>kimse yok</i>';
+    const who = bus => here(bus).map(q => `${q.role === 'uretici' ? '⚡' : '🏭'}${q.avatar || ''}${q.id === p.id ? '<b>Sen</b>' : esc(q.name)}`).join(', ') || '<i>kimse yok</i>';
     const myBus = p.cfg?.bus;
     const binds = (st.sys.binding || []).map(b => {
       const L = LINES[b.line], fl = st.sys.lines?.[b.line]?.P ?? 0;
