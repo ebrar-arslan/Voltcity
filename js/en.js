@@ -268,6 +268,7 @@ export const EN = {
   'Kurulum': 'Build cost', ' (karbon dahil)': ' (incl. carbon)', 'Talep': 'Demand', "MW'a yetiyor.": 'MW.',
   '💰 Kasan:': '💰 Cash:', '💡 Mühendis notu': "💡 Engineer's note", '⚡ Arızalı hatlar': '⚡ Faulted lines', 'Her tur ': 'Every round ',
   '📱 Senin telefonun': '📱 Your phone', 'Oyuncu telefonu': 'Player phone', 'Kasan': 'Cash', '(Üretici)': '(Producer)', '(Fabrika)': '(Factory)', 'Merhaba ': 'Hi ',
+  '⏱ Süre dolduğunda seçimin tamamlanmamıştı, bu yüzden boş bir arsa ve tesis sana': "⏱ Your choices weren't complete when time ran out, so a free plot and facility were", 'otomatik atandı': 'assigned automatically', 'Oyundasın!': "You're still in the game!",
   // motor uyarıları
   'Optimizasyon çözülemedi': 'Optimization failed', 'Hiç elektrik satamadı': 'Sold no electricity', 'Zarar etti': 'Made a loss',
   'Yeterli enerji alamadı (%': 'Did not get enough energy (%', 'Enerji bütçesini aştı (aşırı tüketim)': 'Exceeded energy budget (over-consumption)',
