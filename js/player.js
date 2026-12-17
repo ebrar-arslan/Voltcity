@@ -1,4 +1,5 @@
 // Telefon (oyuncu) ekranı
+import { LOC, langToggleHtml, bindLangToggle } from './i18n.js';
 import { connect, probeRoom } from './net.js';
 import { maxProducerMW, capexOf } from './engine.js';
 import { ROUND_INFO, LIMITS, PRICE_CAP, PRODUCER_BUDGET, FACTORY_BUDGET, CRF_DAY, HOURS, MIN_SERVED, CARBON_TAX, LINE_FEE, lineFeeFor, offerRange, OFFER_REF, slotOf, AVATARS, ROLE_COLOR, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, allowedAt, START_CASH, PERIOD_DAYS, landCost } from './data.js';
@@ -18,7 +19,8 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   let viewKey = '', joined = false;
   let confirmed = false; // her açılışta ad ve karakter yeniden onaylanır
 
-  document.body.innerHTML = `<div id="ph"><header><b>VoltCity</b><span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
+  document.body.innerHTML = `<div id="ph"><header><b>VoltCity</b>${langToggleHtml('langPh')}<span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
+  bindLangToggle('langPh');
 
   async function boot() {
     if (local) {
@@ -57,7 +59,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   function pingMe() { net?.pub(room + '/up', { t: 'ping', pid: me.pid }); toast('Ana ekranda yerin gösteriliyor 📍'); }
   const pingBtn = () => `<button class="ghost pingbtn" data-ping>📍 Ana ekranda beni göster</button>`;
   document.addEventListener('click', e => { if (e.target.closest?.('[data-ping]')) pingMe(); });
-  const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
+  const mm = v => `${(v ?? 0).toLocaleString(LOC, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
 
   // tur geri sayımı (sunucunun saatinden bağımsız: kalan süre + mesajın geldiği an)
   let tEnd = null;
@@ -336,7 +338,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
 
   /* ------------------------------------------------ frekans krizi */
   let krs = null, myTaps = 0, wasShed = false;
-  const fz = v => (v ?? 50).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fz = v => (v ?? 50).toLocaleString(LOC, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function renderCrisis(p) {
     const s = $('#screen'), c = st.crisis || {};
     myTaps = 0; wasShed = false; onKr.scrolled = false;
@@ -449,7 +451,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     }).sort((x, y) => y.mine - x.mine);
     const key = p.role === 'uretici'
       ? rows([['Ürettiğin', `<b>${f1(r.P)} / ${f1(r.avail)} MW</b>`], ['Satış fiyatın', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `−${tl(r.lineFee)} TL/MWh <small>(en yakın fabrika ${r.hops} hat ötede)</small>`, 'bad'], r.qPay > 1000 && ['Gerilim desteği (reaktif güç)', `+${mtl(r.qPay)} <small>(${f1(r.qOut)} Mvar)</small>`, 'ok'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']])
-      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `+${tl(r.lineFee)} TL/MWh <small>(en yakın santral ${r.hops} hat ötede)</small>`, 'bad'], r.V != null && ['Baranın gerilimi', `${(r.V).toLocaleString('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} pu${r.vPen > 0 ? ` <small>düşük gerilim cezası −${mtl(r.vPen)}</small>` : r.V < 0.97 ? ' <small>sınıra yakın</small>' : ''}`, r.vPen > 0 ? 'bad' : r.V < 0.97 ? 'warn' : ''], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
+      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `+${tl(r.lineFee)} TL/MWh <small>(en yakın santral ${r.hops} hat ötede)</small>`, 'bad'], r.V != null && ['Baranın gerilimi', `${(r.V).toLocaleString(LOC, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} pu${r.vPen > 0 ? ` <small>düşük gerilim cezası −${mtl(r.vPen)}</small>` : r.V < 0.97 ? ' <small>sınıra yakın</small>' : ''}`, r.vPen > 0 ? 'bad' : r.V < 0.97 ? 'warn' : ''], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
     s.innerHTML = `${head}${faultBar()}
       <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div>${key}<p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p></div>
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.slice(0, 2).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}

@@ -1,4 +1,5 @@
 // VoltCity 3B haritası: arazi, trafo merkezleri, hatlar, tesisler, güç akışı parçacıkları
+import { LOC, T } from './i18n.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 import { BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, ROLE_COLOR } from './data.js';
@@ -79,7 +80,8 @@ function heightRaw(x, z) {
 }
 export function groundY(x, z) { return Math.max(0, heightAt(x, z)); }
 
-function textSprite(text, { size = 34, color = '#fff', bg = 'rgba(15,20,30,.78)', scale = 1, border = null } = {}) {
+function textSprite(text0, { size = 34, color = '#fff', bg = 'rgba(15,20,30,.78)', scale = 1, border = null } = {}) {
+  const text = T(text0);
   const c = document.createElement('canvas'); const ctx = c.getContext('2d');
   ctx.font = `600 ${size}px "Inter", system-ui, sans-serif`;
   const lines = String(text).split('\n');
@@ -97,7 +99,8 @@ function textSprite(text, { size = 34, color = '#fff', bg = 'rgba(15,20,30,.78)'
   return sp;
 }
 // Harita iğnesi: üstte ad etiketi, altında karakterli yuvarlak baş ve sivri uç (alt uç = konum)
-function pinSprite(name, avatar, color, badge = '') {
+function pinSprite(name0, avatar, color, badge = '') {
+  const name = T(name0);
   const S = 2; // çözünürlük
   const c = document.createElement('canvas'); const ctx = c.getContext('2d');
   const font = `700 ${30 * S}px "Inter", system-ui, sans-serif`;
@@ -652,7 +655,7 @@ export function createMap(container, { onPick } = {}) {
       const bad = b.V < 0.95, B = BUSES[n];
       const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.28, 8, 44), new THREE.MeshBasicMaterial({ color: bad ? '#ff2d55' : '#c084fc', transparent: true, opacity: 0.85, depthTest: false }));
       ring.rotation.x = Math.PI / 2; ring.position.set(B.x, busTop(B) + 0.35, B.z); ring.renderOrder = 8;
-      const sp = textSprite(`${bad ? '⚠ ' : ''}${b.V.toFixed(3).replace('.', ',')} pu`, { size: 30, color: '#fff', bg: bad ? 'rgba(200,20,60,.95)' : 'rgba(110,50,170,.92)', scale: 0.8 });
+      const sp = textSprite(`${bad ? '⚠ ' : ''}${b.V.toLocaleString(LOC, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} pu`, { size: 30, color: '#fff', bg: bad ? 'rgba(200,20,60,.95)' : 'rgba(110,50,170,.92)', scale: 0.8 });
       sp.position.set(B.x + 4.5, busTop(B) + 2.2, B.z + 2.5); sp.renderOrder = 9;
       vGrp.add(ring, sp); vFx.push({ ring, bad });
     });
@@ -838,4 +841,4 @@ export function createMap(container, { onPick } = {}) {
     view,
   };
 }
-export function fmtTL(v) { return v == null ? '—' : Math.round(v).toLocaleString('tr-TR'); }
+export function fmtTL(v) { return v == null ? '—' : Math.round(v).toLocaleString(LOC); }

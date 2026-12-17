@@ -1,9 +1,10 @@
 // Frekans krizi: projeksiyon katmanı (gösterge, canlı grafik, güç dengesi, tepki akışı) ve sesler
+import { LOC, T } from './i18n.js';
 import { CRISIS as C, F0 } from './freq.js';
 import { esc } from './common.js';
 
 const F_MIN = 48.4, F_MAX = 50.4;
-const fmt = (v, d = 2) => v.toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (v, d = 2) => v.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
 const fColor = f => (f >= 49.8 ? '#22e06b' : f >= 49.0 ? '#facc15' : '#ff3b3b');
 
 // yarım daire gösterge: açı 180° (48,4 Hz) → 0° (50,4 Hz)
@@ -50,9 +51,9 @@ export function buildCrisisOverlay(host, info) {
     g.font = '12px Inter, sans-serif'; g.textBaseline = 'middle';
     // eşikler
     const line = (f, col, label, dash) => { g.strokeStyle = col; g.setLineDash(dash ? [6, 5] : []); g.lineWidth = 1.2; g.beginPath(); g.moveTo(padL, Y(f)); g.lineTo(W - padR, Y(f)); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.fillText(label, 2, Y(f)); };
-    line(50, '#64748b', '50,0', false);
+    line(50, '#64748b', fmt(50, 1), false);
     C.ufls.forEach((u, i) => line(u.f, i ? '#ff5a5a' : '#ff8a3d', fmt(u.f, 1), true));
-    g.fillStyle = '#94a3b8'; g.fillText('yük atma kademeleri', X(C.simDur) - 120, Y(C.ufls[C.ufls.length - 1].f) + 12);
+    g.fillStyle = '#94a3b8'; g.fillText(T('yük atma kademeleri'), X(C.simDur) - 120, Y(C.ufls[C.ufls.length - 1].f) + 12);
     for (let s = 0; s <= C.simDur; s++) { g.fillStyle = '#64748b'; g.fillText(`${s}s`, X(s) - 6, H - 8); }
     if (!hist.length) return;
     g.lineWidth = 3.5; g.lineJoin = 'round';

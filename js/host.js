@@ -1,4 +1,5 @@
 // Sunucu (projeksiyon) ekranı: oyunun tek yetkili kaynağı
+import { LOC, langToggleHtml, bindLangToggle } from './i18n.js';
 import { createMap } from './map3d.js';
 import { runRound, previewScale, maxProducerMW, offerOf } from './engine.js';
 import { connect, BROKERS } from './net.js';
@@ -39,7 +40,7 @@ export function startHost({ solo = false } = {}) {
   const save = () => { S.lastRes = res; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
   const list = () => S.order.map(id => S.players[id]).filter(Boolean);
   const cashOf = p => (p.cash ?? START_CASH);
-  const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
+  const mm = v => `${(v ?? 0).toLocaleString(LOC, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
   const active = () => list().filter(p => !p.out);
 
   /* ------------------------------------------------ ağ */
@@ -310,7 +311,7 @@ export function startHost({ solo = false } = {}) {
       const target = KC.ufls[k].shed * demand; let cum = 0; const ids = [];
       while (order.length && (cum < target * 0.75 || !ids.length)) { const f = order.shift(); ids.push(f.id); cum += f.cfg.mw; }
       kr.shed.push(...ids); map.crisisShed(ids); clunk();
-      toast(`🌑 ${KC.ufls[k].f.toLocaleString('tr-TR')} Hz altı: ${ids.map(id => S.players[id].name).join(', ')} yükü atıldı!`, 'bad');
+      toast(`🌑 ${KC.ufls[k].f.toLocaleString(LOC)} Hz altı: ${ids.map(id => S.players[id].name).join(', ')} yükü atıldı!`, 'bad');
       sendKr();
     };
     S.crisisPrev = S.phase; S.phase = 'crisis';
@@ -453,7 +454,8 @@ export function startHost({ solo = false } = {}) {
       <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}${S.faults?.length ? `<span class="fault">⚡ Arıza: ${S.faults.map(l => `${LINES[l][0]}–${LINES[l][1]}`).join(', ')}</span>` : ''}</div>
       ${S.phase === 'setup' && S.deadline ? '<div id="tmr" class="tmr"></div>' : ''}
       <div class="code" title="Oda kodu">${solo ? '' : `Kod <b>${esc(S.room)}</b>`}</div>
-      <div class="pill ${st[1]}">${st[0]}</div>`;
+      <div class="pill ${st[1]}">${st[0]}</div>${langToggleHtml()}`;
+    bindLangToggle();
   }
   // tur sayacı: süre bitince ya da herkes onaylayınca kendiliğinden hesapla
   setInterval(() => {
@@ -666,7 +668,7 @@ export function startHost({ solo = false } = {}) {
       $('#finClose').onclick = finClose; $('#finX').onclick = finClose;
       o.querySelectorAll('.cnt').forEach(el => {
         const v = +el.dataset.v, d = +el.dataset.d;
-        setTimeout(() => { const t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 1400), e = 1 - Math.pow(1 - k, 3); el.textContent = (v * e).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, d);
+        setTimeout(() => { const t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 1400), e = 1 - Math.pow(1 - k, 3); el.textContent = (v * e).toLocaleString(LOC, { minimumFractionDigits: 1, maximumFractionDigits: 1 }); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, d);
       });
       setTimeout(confetti, 5200);
       return;
@@ -683,7 +685,7 @@ export function startHost({ solo = false } = {}) {
     const parts = [`Ortalama piyasa fiyatı: <b>${tl(avg)} TL/MWh</b>`];
     if (top) parts.push(`En büyük darboğaz: <b>${esc(lineName(+top[0]))}</b>`);
     parts.push(`Toplam tıkanma maliyeti: <b>${mm(all.reduce((a, r) => a + r.cong, 0) * PERIOD_DAYS / 1e6)}</b>`);
-    if (st.nadir) parts.push(`En düşük frekans: <b>${st.nadir.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Hz</b>`);
+    if (st.nadir) parts.push(`En düşük frekans: <b>${st.nadir.toLocaleString(LOC, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Hz</b>`);
     return `<p class="engsum">${parts.join('<span>|</span>')}</p>`;
   }
   function joinUrl() { return `${location.origin}${location.pathname.replace(/index\.html$/, '')}?r=${S.room}&b=${S.broker}`; }

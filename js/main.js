@@ -1,3 +1,4 @@
+import { startDomI18n, langToggleHtml, bindLangToggle } from './i18n.js';
 import { startHost } from './host.js';
 import { startPlayer } from './player.js';
 const q = new URLSearchParams(location.search);
@@ -13,7 +14,7 @@ function landing() {
   document.body.innerHTML = `
   <div class="land">
     <div class="hero">
-      <h1>VoltCity</h1>
+      ${langToggleHtml('langLand')}<h1>VoltCity</h1>
       <p class="sub">EE303 · Ekonomik Dağıtım, AC Güç Akışı ve Darboğaz Oyunu</p>
       <p>Sınıfın tamamı bir şehrin elektrik piyasasını kurar: üreticiler santral, fabrikalar tesis kurar. Herkes yerini seçer; sonra gerçek bir Newton-Raphson güç akışı kimin ayakta kalacağını belirler.</p>
     </div>
@@ -22,7 +23,9 @@ function landing() {
       <div class="card"><h2>🖥️ Sunucu ekranı</h2><p>Projeksiyonda açılacak ana ekran. QR kodu gösterir, turları yönetir.</p><a class="btn primary" href="#host">Sınıf oyunu başlat</a><a class="btn" href="#solo">Solo prova (botlarla, internetsiz)</a></div>
     </div>
   </div>`;
+  bindLangToggle('langLand');
   document.getElementById('jf').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.toUpperCase().replace(/[^A-Z]/g, ''); if (c.length === 4) location.href = '?r=' + c; };
 }
 
 window.addEventListener('hashchange', () => location.reload());
+startDomI18n();

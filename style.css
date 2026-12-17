@@ -373,3 +373,7 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .overlay.show .fin{width:min(1120px,100%)}
 @media(max-height:860px){.league .podium2{min-height:270px}.league .pd.p1 .av{width:80px;height:80px;font-size:48px}.league .pd .av{width:60px;height:60px;font-size:34px}.league .pd.p1 .blk2{height:104px}.league .pd.p2 .blk2{height:78px}.league .pd.p3 .blk2{height:62px}}
 .league .blk2 b{font-size:28px}
+.langbtn{padding:6px 10px;border-radius:999px;font-size:13px;font-weight:800;background:#ffffff14;border:1px solid #ffffff33;color:#fff;cursor:pointer;margin-left:8px}
+.langbtn:hover{background:#ffffff2a}
+.land .langbtn{position:absolute;top:16px;right:16px}
+#ph header .langbtn{margin-left:auto;margin-right:6px;padding:4px 9px;font-size:12px}
