@@ -13,7 +13,7 @@ function landing() {
   document.body.innerHTML = `
   <div class="land">
     <div class="hero">
-      <h1>Voltaşehir</h1>
+      <h1>VoltCity</h1>
       <p class="sub">EE303 · Ekonomik Dağıtım, AC Güç Akışı ve Darboğaz Oyunu</p>
       <p>Sınıfın tamamı bir şehrin elektrik piyasasını kurar: üreticiler santral, fabrikalar tesis kurar. Herkes yerini seçer; sonra gerçek bir Newton-Raphson güç akışı kimin ayakta kalacağını belirler.</p>
     </div>

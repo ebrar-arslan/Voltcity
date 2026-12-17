@@ -448,7 +448,7 @@ export function startHost({ solo = false } = {}) {
     const ps = list();
     const st = { ok: ['Bağlı', 'ok'], connecting: ['Bağlanıyor…', 'warn'], reconnect: ['Yeniden bağlanıyor…', 'warn'], offline: ['Bağlantı yok', 'bad'], error: ['Bağlantı hatası', 'bad'], solo: ['Solo prova (çevrimdışı)', 'ok'] }[netStatus] || ['?', 'warn'];
     $('#top').innerHTML = `
-      <div class="brand"><b>Voltaşehir</b><span>EE303 · Şebeke & Darboğaz Oyunu</span></div>
+      <div class="brand"><b>VoltCity</b><span>EE303 · Şebeke & Darboğaz Oyunu</span></div>
       <div class="round">${ri ? `<b>${esc(ri.title)}</b><span>${esc(phaseText())}</span>` : '<b>Lobi</b><span>Oyuncular katılıyor</span>'}</div>
       <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}${S.faults?.length ? `<span class="fault">⚡ Arıza: ${S.faults.map(l => `${LINES[l][0]}–${LINES[l][1]}`).join(', ')}</span>` : ''}</div>
       ${S.phase === 'setup' && S.deadline ? '<div id="tmr" class="tmr"></div>' : ''}
@@ -616,7 +616,7 @@ export function startHost({ solo = false } = {}) {
         ${qrOpen && S.phase !== 'lobby' ? '<button class="x" id="qrClose">✕</button>' : ''}
         <div class="lobbygrid">
           <div>
-            <h1>Voltaşehir'in elektriğini siz yöneteceksiniz</h1>
+            <h1>VoltCity'nin elektriğini siz yöneteceksiniz</h1>
             <p>Telefonunla QR kodu okut ya da adresi aç. Rolün (üretici ya da fabrika) rastgele verilecek. Yerini, teknolojini ve fiyatını sen seçeceksin; sonra gerçek bir AC güç akışı herkesin kaderini belirleyecek.</p>
             ${solo ? '<p class="muted">Solo prova: önce "📱 Ben de oynayayım" ile kendi telefonunu aç ve adını yaz, sonra "🤖 5 bot ekle" ile sınıfı doldur ve turu başlat.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
             <div class="lcount"><b>${ps.length}</b><span>/ ${BUSES.length} kişi bağlandı</span><small>⚡ ${ps.filter(p => p.role === 'uretici').length} üretici · 🏭 ${ps.filter(p => p.role === 'fabrika').length} fabrika · ${Math.max(0, BUSES.length - ps.length)} arsa boş</small></div>
@@ -648,7 +648,7 @@ export function startHost({ solo = false } = {}) {
         <button class="finx" id="finX" title="Haritaya dön (Esc)">✕</button>
         <div class="rays"></div><div class="spark">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.37) % 4}s;animation-duration:${3 + (i % 5) * 0.7}s"></i>`).join('')}</div>
         <div class="fincard">
-          <p class="kicker">VOLTAŞEHİR · ${S.round}. TUR SONU</p>
+          <p class="kicker">VOLTCITY · ${S.round}. TUR SONU</p>
           <h1 class="shine">Şampiyonlar</h1>
           <p class="sub">İki ayrı lig: en çok parası kalan kazanır · ${outN} kişi iflas etti</p>
           <div class="leagues">

@@ -1,4 +1,4 @@
-// Statik oyun verisi: IEEE 14 baralı sistem, hayali şehir "Voltaşehir" üzerine yerleştirildi.
+// Statik oyun verisi: IEEE 14 baralı sistem, hayali şehir "VoltCity" üzerine yerleştirildi.
 export const BASE_MVA = 100;
 export const PRICE_CAP = 3400;      // TL/MWh, tavan fiyat (enerji yetmezse uygulanır)
 export const VOLL = 8000;           // TL/MWh, zorunlu yük kesintisi maliyeti

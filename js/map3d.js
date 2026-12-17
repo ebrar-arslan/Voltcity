@@ -1,4 +1,4 @@
-// Voltaşehir 3B haritası: arazi, trafo merkezleri, hatlar, tesisler, güç akışı parçacıkları
+// VoltCity 3B haritası: arazi, trafo merkezleri, hatlar, tesisler, güç akışı parçacıkları
 import * as THREE from '../vendor/three.module.min.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 import { BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, ROLE_COLOR } from './data.js';

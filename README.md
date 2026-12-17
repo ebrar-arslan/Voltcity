@@ -1,4 +1,4 @@
-# Voltaşehir · EE303 Şebeke & Darboğaz Oyunu
+# VoltCity · EE303 Şebeke & Darboğaz Oyunu
 
 Sınıf için çok oyunculu ekonomik dağıtım (DC-OPF, LMP), Newton-Raphson AC güç akışı ve darboğaz (kısıt teorisi) oyunu.
 
