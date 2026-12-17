@@ -7,7 +7,7 @@ export function botConfig(role, r = Math.random, prev, taken = new Set()) {
   const free = list => { const f = list.filter(b => !taken.has(b.id)); return f.length ? f : list; };
   if (role === 'uretici') {
     // önce boş bir üretici arsası, sonra orada kurulabilecek teknoloji
-    const bus = prev?.bus || pick(free(BUSES.filter(b => allowedAt('uretici', 'ruzgar', b.id) || allowedAt('uretici', 'hidro', b.id))), r).id;
+    const bus = prev?.bus || pick(free(BUSES.filter(b => prev?.tech ? allowedAt('uretici', prev.tech, b.id) : allowedAt('uretici', 'ruzgar', b.id) || allowedAt('uretici', 'hidro', b.id))), r).id;
     const want = prev?.tech || pick(['ruzgar', 'ruzgar', 'gunes', 'gunes', 'dogalgaz', 'komur', 'hidro', 'hidro'], r);
     const opts = Object.keys(TECHS).filter(t => allowedAt('uretici', t, bus));
     const tech = opts.includes(want) ? want : pick(opts, r);

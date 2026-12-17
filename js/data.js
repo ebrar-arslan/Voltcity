@@ -10,6 +10,10 @@ export const FACTORY_BUDGET = 3.5;     // milyon TL / gün enerji bütçesi
 export const MIN_SERVED = 0.6;         // fabrika için uyarı eşiği (karşılanma oranı)
 export const START_CASH = 25;          // milyon TL: herkesin başlangıç kasası
 export const PERIOD_DAYS = 30;         // her tur 30 günlük bir işletme dönemini temsil eder
+// gerilim: 0,95 pu altında fabrikanın makineleri zarar görür; üreticiye reaktif güç (gerilim desteği) ödemesi
+export const V_MIN = 0.95, V_WARN = 0.97;
+export const LOWV_PENALTY = 250;   // TL/MWh, 0,95 pu'nun altındaki her 0,01 pu için
+export const Q_PAY = 100;          // TL/Mvarh, üreticinin verdiği reaktif güç için
 export const UNSERVED_PENALTY = 2000;  // TL/MWh: fabrikanın karşılanamayan talebi için üretim kaybı cezası
 
 export const REGIONS = {
@@ -97,12 +101,12 @@ export const LINES = [
 export const TECHS = {
   ruzgar:  { name: 'Rüzgâr',        icon: '🌬️', capex: 48, fuel: 80,   co2: 0,    avail: null,  color: '#e8f1f5', note: 'Yakıt yok, üretim bölgenin rüzgârına bağlı.' },
   gunes:   { name: 'Güneş (GES)',   icon: '☀️', capex: 26, fuel: 40,   co2: 0,    avail: null,  color: '#2b4c7e', note: 'Ucuz kurulum, ova en verimli bölge.' },
-  dogalgaz:{ name: 'Doğalgaz',      icon: '🔥', capex: 36, fuel: 2450, co2: 0.37, avail: 0.92,  color: '#c9c9c9', note: 'Esnek ve güvenilir, yakıt pahalı.' },
-  komur:   { name: 'Kömür (linyit)',icon: '⛏️', capex: 70, fuel: 1150, co2: 1.10, avail: 0.85,  color: '#555555', note: 'Ucuz yakıt, yüksek karbon vergisi.' },
+  dogalgaz:{ name: 'Doğalgaz',      icon: '🔥', capex: 30, fuel: 2100, co2: 0.37, avail: 0.92,  color: '#c9c9c9', note: 'Esnek ve güvenilir, yakıt pahalı.' },
+  komur:   { name: 'Kömür (linyit)',icon: '⛏️', capex: 50, fuel: 1150, co2: 1.10, avail: 0.85,  color: '#555555', note: 'Ucuz yakıt, yüksek karbon vergisi.' },
   hidro:   { name: 'Hidroelektrik', icon: '💧', capex: 60, fuel: 60,   co2: 0,    avail: 0.50,  color: '#7fb3d5', note: 'Sadece Dağlar bölgesinde kurulabilir.', only: 'dag' },
 };
 // Teklif fiyatı: her teknoloji için piyasa ortalaması ve izin verilen aralık (±%25, maliyetin altına inemez)
-export const OFFER_REF = { ruzgar: 1400, gunes: 1300, hidro: 1500, komur: 2600, dogalgaz: 3000 };
+export const OFFER_REF = { ruzgar: 1400, gunes: 1300, hidro: 1500, komur: 2600, dogalgaz: 2800 };
 export function offerRange(t) {
   const ref = OFFER_REF[t], mc = techMC(t);
   const lo = Math.max(mc, Math.round(ref * 0.75 / 10) * 10), hi = Math.min(PRICE_CAP, Math.round(ref * 1.25 / 10) * 10);
@@ -119,29 +123,29 @@ export function techCF(t, region) {
 
 // Fabrika sektörleri. firm: kesilemez pay, value: üretimin MWh başına katma değeri (TL)
 export const SECTORS = {
-  otomotiv: { name: 'Otomotiv',          icon: '🚗', firm: 0.60, pf: 0.90, value: 6700, color: '#d64545', note: 'Montaj hattı vardiyalı, kısmen esnek.' },
-  kimya:    { name: 'Kimya',             icon: '⚗️', firm: 1.00, pf: 0.85, value: 5700, color: '#7c3aed', note: 'Reaktörler durmaz: yükün tamamı kesilemez.' },
-  rayli:    { name: 'Raylı Sistemler',   icon: '🚆', firm: 0.70, pf: 0.88, value: 5200, color: '#0f766e', note: 'Test hatları ve kaynak atölyeleri.' },
-  tekstil:  { name: 'Tekstil',           icon: '🧵', firm: 0.30, pf: 0.92, value: 4200, color: '#db2777', note: 'Çok esnek: pahalı saatlerde üretimi kaydırabilir.' },
-  gida:     { name: 'Gıda (soğuk zincir)',icon: '🧊', firm: 0.90, pf: 0.90, value: 6200, color: '#2563eb', note: 'Soğutma kesilemez, bozulma riski.' },
-  celik:    { name: 'Çelik (ark ocağı)', icon: '🏗️', firm: 0.50, pf: 0.80, value: 4700, color: '#6b7280', note: 'Çok yüksek güç, reaktif güç ihtiyacı fazla.' },
+  otomotiv: { name: 'Otomotiv',          icon: '🚗', firm: 0.60, pf: 0.90, value: 5000, color: '#d64545', note: 'Montaj hattı vardiyalı, kısmen esnek.' },
+  kimya:    { name: 'Kimya',             icon: '⚗️', firm: 1.00, pf: 0.85, value: 4700, color: '#7c3aed', note: 'Reaktörler durmaz: yükün tamamı kesilemez.' },
+  rayli:    { name: 'Raylı Sistemler',   icon: '🚆', firm: 0.70, pf: 0.88, value: 4500, color: '#0f766e', note: 'Test hatları ve kaynak atölyeleri.' },
+  tekstil:  { name: 'Tekstil',           icon: '🧵', firm: 0.30, pf: 0.92, value: 4100, color: '#db2777', note: 'Çok esnek: pahalı saatlerde üretimi kaydırabilir.' },
+  gida:     { name: 'Gıda (soğuk zincir)',icon: '🧊', firm: 0.90, pf: 0.90, value: 4800, color: '#2563eb', note: 'Soğutma kesilemez, bozulma riski.' },
+  celik:    { name: 'Çelik (ark ocağı)', icon: '🏗️', firm: 0.50, pf: 0.80, value: 4300, color: '#6b7280', note: 'Çok yüksek güç, reaktif güç ihtiyacı fazla.' },
 };
 
 export const LIMITS = {
-  producerMW: [20, 80], factoryMW: [8, 25],
+  producerMW: [20, 75], factoryMW: [10, 28],
   offer: [0, PRICE_CAP],        // üretici teklif fiyatı
   bid: [500, 6000],             // fabrikanın esnek yük için ödemeye razı olduğu fiyat
 };
 
 export const LAST_ROUND = 5, MOVE_ROUND = 4;
 export const busLockedAt = round => round >= 2 && round !== MOVE_ROUND; // yer 1. turda seçilir, 4. turda taşınılabilir
-export const typeLockedAt = round => round === LAST_ROUND;              // finalde teknoloji/sektör sabit
+export const typeLockedAt = round => round >= 2;                        // teknoloji/sektör sadece 1. turda seçilir
 export const FAULTS_AT = { 3: 1, 4: 2, 5: 2 };                           // o turda arızalanan hat sayısı
 export const ROUND_INFO = {
-  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Seçtiğin YER 3. turun sonuna kadar sabit kalır ve her bölgeye tek oyuncu girebilir. Yakınında santral/fabrika yoksa hat ücreti ödersin.' },
+  1: { title: '1. Tur — Antrenman', desc: 'Para gerçek değil, eleme yok. Teknolojini ya da sektörünü SADECE bu turda seçersin, oyun boyunca değişmez. Seçtiğin YER 3. turun sonuna kadar sabit kalır ve her bölgeye tek oyuncu girebilir. Yakınında santral/fabrika yoksa hat ücreti ödersin.' },
   2: { title: '2. Tur — Gerçek Para', desc: 'Yerin sabit. Arsa bedeli kasandan düşülür, 30 günlük kâr/zarar kasana eklenir. Kasası eksiye düşen iflas eder.' },
   3: { title: '3. Tur — Arıza!', desc: 'Şebekede bir hat arızalandı ve bu tur kullanılamıyor. Büyüklüğünü ve teklifini yeni duruma göre ayarla.' },
-  4: { title: '4. Tur — Taşınma', desc: 'Hayatta kalanlar yer değiştirebilir! Boşalan arsalara geçebilirsin ama yeni arsanın bedelini ödersin. Bu tur iki hat arızalı.' },
+  4: { title: '4. Tur — Taşınma', desc: 'Hayatta kalanlar yer değiştirebilir! Boşalan arsalara geçebilirsin (teknolojine uygun olanlara) ama yeni arsanın bedelini ödersin. Bu tur iki hat arızalı.' },
   5: { title: '5. Tur — Final', desc: 'Yer ve teknoloji sabit, arızalar sürüyor. Sadece büyüklüğü ve teklifini ayarlayabilirsin. En çok parası kalan Baş Mühendis olur.' },
 };
 
@@ -181,3 +185,5 @@ export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
 export const CRISIS_AT = { 3: true, 5: true };
 // her tur için karar süresi (saniye); süre bitince ya da herkes onaylayınca tur kendiliğinden hesaplanır
 export const ROUND_SEC = 15;
+// yer seçilen turlarda (1. tur ve taşınma turu) daha uzun süre
+export const roundSec = r => (r === 1 || r === MOVE_ROUND ? 25 : ROUND_SEC);

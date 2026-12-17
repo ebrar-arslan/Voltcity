@@ -146,7 +146,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   /* ------------------------------------------------ ayar ekranı */
   function renderSetup(p) {
     const prod = p.role === 'uretici';
-    const locked = typeLockedAt(st.round) && !!p.cfg;      // teknoloji/sektör finalde sabit
+    const locked = typeLockedAt(st.round) && !!p.cfg;      // teknoloji/sektör sadece 1. turda seçilir
     const busLocked = busLockedAt(st.round) && !!p.cfg;    // yer 1. turda seçilir, 4. turda taşınılabilir
     if (me.draft && (prod ? me.draft.sector : me.draft.tech)) me.draft = null; // başka role ait taslak
     if (busLocked) me.draft = { ...p.cfg, ...(me.draft || {}), bus: p.cfg.bus };
@@ -164,10 +164,10 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
           <small>${esc(T.note)}</small></button>`).join('');
     $('#screen').innerHTML = `
       <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small><div class="wallet">💰 Kasan: <b>${mm(p.cash ?? START_CASH)}</b></div>${faultBar()}</div>
-      <div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç ${locked ? '<span class="tag">sabit</span>' : ''}</h3><div class="tcards">${typeCards}</div></div>
-      <div class="card"><h3>2 · Yer seç ${busLocked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">${busLocked ? `Yerin ilk turda seçildi: <b>${esc(busName(d.bus))}</b>. ${st.round < MOVE_ROUND ? ' 4. turda taşınma hakkın olacak.' : ' Artık değişmez.'}` : st.round === MOVE_ROUND ? `<b>Taşınma turu:</b> istersen boş bir arsaya geçebilirsin. Taşınırsan yeni arsanın bedelini ödersin, kalırsan bir şey ödemezsin.` : 'Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir. <b>Dikkat: yerin 3. turun sonuna kadar değişmez.</b>'}</p>
+      ${locked ? `<div class="card typefix"><span class="ti">${(prod ? TECHS[d.tech] : SECTORS[d.sector])?.icon || ''}</span><div><b>${esc((prod ? TECHS[d.tech] : SECTORS[d.sector])?.name || '')}</b><small>${prod ? 'Teknolojin' : 'Sektörün'} oyunun başında seçildi ve değişmez.</small></div></div>` : `<div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç <span class="tag warn">sadece bu tur</span></h3><div class="tcards">${typeCards}</div></div>`}
+      <div class="card"><h3>${locked ? '' : '2 · '}Yer seç ${busLocked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">${busLocked ? `Yerin ilk turda seçildi: <b>${esc(busName(d.bus))}</b>. ${st.round < MOVE_ROUND ? ' 4. turda taşınma hakkın olacak.' : ' Artık değişmez.'}` : st.round === MOVE_ROUND ? `<b>Taşınma turu:</b> istersen boş bir arsaya geçebilirsin. Taşınırsan yeni arsanın bedelini ödersin, kalırsan bir şey ödemezsin.` : 'Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir. <b>Dikkat: yerin 3. turun sonuna kadar değişmez.</b>'}</p>
         <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div>${p.cfg ? pingBtn() : ''}</div>
-      <div class="card"><h3>3 · ${prod ? 'Kapasite' : 'Talep'}</h3><div id="sliders"></div></div>
+      <div class="card"><h3>${locked ? '' : '3 · '}${prod ? 'Kapasite ve teklif' : 'Talep'}</h3><div id="sliders"></div></div>
       <div class="card"><h3>Özet</h3><div id="calc"></div></div>
       <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
     $('#screen').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
@@ -348,7 +348,12 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     else if (p.role === 'uretici' && head > 0) body = `<p class="klead">${trip ? '<b>' + esc(trip.name) + '</b> adlı oyuncunun santrali' : 'Bir santral'} düştü, şebekeden <b>${f1(c.lossMW)} MW</b> kayboldu! Rezerv ver, şehri karanlıktan kurtar. <b>İlk 3 saniyede basan bonus alır.</b></p>
       <button id="kbtn" class="kbtn"><b>⚡ REZERV VER</b><span>+${f1(head / c.taps)} MW</span></button>
       <div class="kdots" id="kdots">${'<i></i>'.repeat(c.taps)}</div><p id="kmine" class="center">Henüz rezerv vermedin. ${c.taps} kez basabilirsin.</p>`;
-    else body = `<p class="klead">${trip ? '<b>' + esc(trip.name) + '</b> adlı oyuncunun santrali' : 'Bir santral'} düştü, frekans düşüyor! Üreticiler telefonlarından rezerv veriyor. Frekans <b>49,0 Hz</b>'in altına inerse fabrikalar sırayla kapatılır.</p><div id="klight" class="klight">💡 Işıkların yanıyor</div>`;
+    else {
+      const dh = c.drHead?.[p.id] || 0;
+      body = `<p class="klead">${trip ? '<b>' + esc(trip.name) + '</b> adlı oyuncunun santrali' : 'Bir santral'} düştü, frekans düşüyor! Frekans <b>49,0 Hz</b>'in altına inerse röleler fabrikaları sırayla kapatır (−0,5 M TL).</p>
+        ${dh ? `<p class="klead">Kesilebilir yükünü <b>gönüllü</b> kapatırsan şebekeye yardım edersin, rölenin seni kesmesinden kurtulursun ve teşvik alırsın.</p><button id="kdr" class="kbtn dr"><b>🔌 YÜKÜMÜ AT</b><span>−${f1(dh)} MW</span></button>` : `<p class="small muted">Sektörünün yükü kesilemez, gönüllü yük atamazsın.</p>`}
+        <div id="klight" class="klight">💡 Işıkların yanıyor</div>`;
+    }
     s.innerHTML = `<div class="kphone" id="kph"><div class="ktag">⚠ FREKANS KRİZİ</div><div class="kfreq"><span id="kpf">50,00</span><small>Hz</small></div><div class="kpbar"><i id="kpt"></i></div><p id="kneedp" class="center small"></p>${body}<div id="kres"></div></div>`;
     s.scrollTop = 0; window.scrollTo(0, 0); document.querySelector('#ph')?.scrollTo?.(0, 0);
     navigator.vibrate?.([300, 120, 300, 120, 300]);
@@ -361,6 +366,12 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
       $('#kdots').querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < myTaps));
       if (myTaps >= c.taps) b.disabled = true;
+    };
+    const dbtn = $('#kdr');
+    if (dbtn) dbtn.onclick = () => {
+      if (krs && (!krs.open || krs.need <= 0.05)) return;
+      net?.pub(room + '/up', { t: 'dr', pid: me.pid }); navigator.vibrate?.(60);
+      dbtn.disabled = true; dbtn.innerHTML = '<b>🔌 Gönderildi</b>';
     };
     if (krs) onKr(krs);
   }
@@ -375,12 +386,16 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const mine = d.res?.[me.pid];
     if ($('#kmine') && mine) $('#kmine').innerHTML = `Verdiğin rezerv: <b>${f1(mine)} MW</b>`;
     if ($('#kbtn') && (!d.open || d.need <= 0.05)) $('#kbtn').disabled = true;
+    if ($('#kdr') && (!d.open || d.need <= 0.05)) $('#kdr').disabled = true;
+    const myDr = d.dr?.[me.pid];
     const shed = (d.shed || []).includes(me.pid);
+    if (myDr && $('#klight')) { $('#klight').className = 'klight dr'; $('#klight').textContent = `🔌 ${f1(myDr)} MW yükünü gönüllü attın, şebekeye yardım ettin`; }
     const L = $('#klight');
-    if (L) { L.className = 'klight' + (shed ? ' off' : ''); L.textContent = shed ? '🌑 Fabrikanın yükü atıldı, ışıklar söndü!' : '💡 Işıkların yanıyor'; }
+    if (L && !myDr) { L.className = 'klight' + (shed ? ' off' : ''); L.textContent = shed ? '🌑 Fabrikanın yükü atıldı, ışıklar söndü!' : '💡 Işıkların yanıyor'; }
     if (shed && !wasShed) { wasShed = true; navigator.vibrate?.([600]); }
     if (d.done && d.sum) {
       if ($('#kbtn')) { $('#kbtn').remove(); $('#kdots')?.remove(); }
+      $('#kdr')?.remove();
       const pay = d.pay?.[me.pid], sec = d.sum.first?.[me.pid];
       const okk = d.sum.stages === 0;
       $('#kres').innerHTML = `<div class="card ${okk ? 'okc' : 'badc'}"><h3>${okk ? '✅ Frekans kurtarıldı!' : '⚠ Yük atıldı'}</h3>
@@ -433,8 +448,8 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
         <div class="bwho"><div><small>Gönderen taraf · ${tl(lf)} TL</small>${who(fromB)}</div><span>➜</span><div><small>Alan taraf · ${tl(lt)} TL</small>${who(toB)}</div></div></li>` };
     }).sort((x, y) => y.mine - x.mine);
     const key = p.role === 'uretici'
-      ? rows([['Ürettiğin', `<b>${f1(r.P)} / ${f1(r.avail)} MW</b>`], ['Satış fiyatın', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `−${tl(r.lineFee)} TL/MWh <small>(en yakın fabrika ${r.hops} hat ötede)</small>`, 'bad'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']])
-      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `+${tl(r.lineFee)} TL/MWh <small>(en yakın santral ${r.hops} hat ötede)</small>`, 'bad'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
+      ? rows([['Ürettiğin', `<b>${f1(r.P)} / ${f1(r.avail)} MW</b>`], ['Satış fiyatın', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `−${tl(r.lineFee)} TL/MWh <small>(en yakın fabrika ${r.hops} hat ötede)</small>`, 'bad'], r.qPay > 1000 && ['Gerilim desteği (reaktif güç)', `+${mtl(r.qPay)} <small>(${f1(r.qOut)} Mvar)</small>`, 'ok'], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']])
+      : rows([['Aldığın enerji', `<b>${f1(r.served)} / ${r.req} MW</b>`, r.ratio < MIN_SERVED ? 'bad' : ''], ['Ödediğin fiyat', `<b>${tl(r.lmp)} TL/MWh</b>`], r.lineFee > 0 && ['Hat ücreti', `+${tl(r.lineFee)} TL/MWh <small>(en yakın santral ${r.hops} hat ötede)</small>`, 'bad'], r.V != null && ['Baranın gerilimi', `${(r.V).toLocaleString('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} pu${r.vPen > 0 ? ` <small>düşük gerilim cezası −${mtl(r.vPen)}</small>` : r.V < 0.97 ? ' <small>sınıra yakın</small>' : ''}`, r.vPen > 0 ? 'bad' : r.V < 0.97 ? 'warn' : ''], ['Günlük kâr', `<b>${mtl(r.profit)}</b>`, r.profit < 0 ? 'bad' : 'ok']]);
     s.innerHTML = `${head}${faultBar()}
       <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div>${key}<p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p></div>
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.slice(0, 2).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
@@ -442,7 +457,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
         <p class="small muted">Kırmızı hatlar dolu. Sarı "SEN" senin yerin.</p>${pingBtn()}
         ${binds.length ? `<ul class="binds">${binds.map(x => x.html).join('')}</ul>` : '<p class="ok">Bu turda dolu hat yok, şebeke rahat.</p>'}</div>
       <details class="card more"><summary>Detaylar (gelir, maliyet, kasa hesabı)</summary>${body}${wallet.replace('<div class="card">', '<div>')}</details>
-      <p class="muted center small">${st.round === LAST_ROUND ? 'Final sonuçları projeksiyonda!' : st.round + 1 === MOVE_ROUND ? 'Sonraki tur taşınma turu: istersen yer değiştirebilirsin!' : st.round + 1 === LAST_ROUND ? 'Sıradaki tur final: teknoloji/sektör sabit, sadece büyüklük ve teklif.' : 'Sonraki turda yerin aynı kalır; teknoloji/sektör, büyüklük ve teklifi değiştirebilirsin.'}</p>`;
+      <p class="muted center small">${st.round === LAST_ROUND ? 'Final sonuçları projeksiyonda!' : st.round + 1 === MOVE_ROUND ? 'Sonraki tur taşınma turu: istersen teknolojine uygun boş bir arsaya geçebilirsin!' : st.round + 1 === LAST_ROUND ? 'Sıradaki tur final: sadece büyüklük ve teklif değişebilir.' : 'Sonraki turda yerin ve teknolojin aynı kalır; büyüklüğünü ve teklifini değiştirebilirsin.'}</p>`;
   }
   function renderFinal(p) {
     const pod = st.podium || [];

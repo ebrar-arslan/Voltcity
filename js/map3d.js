@@ -619,8 +619,22 @@ export function createMap(container, { onPick } = {}) {
 
   /* sonuçlar */
   let results = null, playerBuses = new Set(), transitBuses = new Set();
+  // gerilim halkaları: 0,97 pu altı sarı-mor, 0,95 altı kırmızı
+  const vGrp = new THREE.Group(); scene.add(vGrp); const vFx = [];
+  function setVoltRings(res) {
+    while (vGrp.children.length) vGrp.remove(vGrp.children[0]); vFx.length = 0;
+    (res?.buses || []).forEach((b, n) => {
+      if (!b.active || b.V == null || b.V >= 0.97) return;
+      const bad = b.V < 0.95, B = BUSES[n];
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.28, 8, 44), new THREE.MeshBasicMaterial({ color: bad ? '#ff2d55' : '#c084fc', transparent: true, opacity: 0.85, depthTest: false }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(B.x, busTop(B) + 0.35, B.z); ring.renderOrder = 8;
+      const sp = textSprite(`${bad ? '⚠ ' : ''}${b.V.toFixed(3).replace('.', ',')} pu`, { size: 30, color: '#fff', bg: bad ? 'rgba(200,20,60,.95)' : 'rgba(110,50,170,.92)', scale: 0.8 });
+      sp.position.set(B.x + 4.5, busTop(B) + 2.2, B.z + 2.5); sp.renderOrder = 9;
+      vGrp.add(ring, sp); vFx.push({ ring, bad });
+    });
+  }
   function setResults(res, playerOutput = {}) {
-    results = res;
+    results = res; setVoltRings(res);
     transitBuses = new Set(res?.transit || []);
     applyActive(new Set([...playerBuses, ...transitBuses]));
     lineObj.forEach((L, l) => {
@@ -752,6 +766,7 @@ export function createMap(container, { onPick } = {}) {
     const back = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
     busObj.forEach(B => { if (B.grow < 1) { B.grow = Math.min(1, B.grow + dt * 1.6); B.full.scale.setScalar(Math.max(0.01, back(B.grow))); } });
     lineObj.forEach(L => { if (L.grow < 1) { L.grow = Math.min(1, L.grow + dt * 1.2); L.grp.scale.y = L.grow; } });
+    vFx.forEach(F => { const k = 1 + (F.bad ? 0.18 : 0.08) * Math.sin(t * (F.bad ? 6 : 3)); F.ring.scale.setScalar(k); });
     crisisFx.forEach(F => { const k = 1 + 0.35 * Math.sin(t * 9); F.ring.scale.setScalar(k); F.ring.material.opacity = 0.55 + 0.45 * Math.sin(t * 9); F.sp.position.y = F.y + Math.sin(t * 5) * 0.4; });
     faultFx.forEach(F => {
       const k = 0.5 + 0.5 * Math.sin(t * 7);

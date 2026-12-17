@@ -25,6 +25,8 @@ export const CRISIS = {
   payPerMW: 0.06,  // M TL, verilen her MW rezerv için
   fastBonus: 0.6,  // M TL, ilk 3 sn içinde tepki verene (3-5 sn: yarısı)
   shedPenalty: 0.5, // M TL, yükü atılan fabrikanın üretim kaybı
+  drPerMW: 0.05,   // M TL, gönüllü yük atan fabrikaya MW başına teşvik
+  drFast: 0.3,     // M TL, ilk 5 sn içinde gönüllü yük atana
 };
 
 // Kriz simülatörü. demandMW: sistem talebi, lossMW: düşen santralin gücü

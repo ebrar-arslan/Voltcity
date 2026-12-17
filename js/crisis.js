@@ -34,9 +34,9 @@ export function buildCrisisOverlay(host, info) {
       <div class="kbal">
         <div class="krow"><span>Kayıp</span><div class="kbar"><i class="loss" style="width:100%"></i></div><b>${fmt(info.lossMW, 1)} MW</b></div>
         <div class="krow"><span>Karşılanan</span><div class="kbar"><i class="auto" id="kba"></i><i class="res" id="kbr"></i><i class="shed" id="kbs"></i></div><b id="kbt">0 MW</b></div>
-        <div class="klegend"><span><i class="auto"></i>Otomatik regülatör</span><span><i class="res"></i>Oyuncu rezervi</span><span><i class="shed"></i>Yük atma</span></div>
+        <div class="klegend"><span><i class="auto"></i>Otomatik regülatör</span><span><i class="res"></i>Oyuncu rezervi + gönüllü yük</span><span><i class="shed"></i>Yük atma</span></div>
       </div>
-      <div class="kfeed"><h4>Rezerv verenler <b id="kcnt">0</b><small id="kneed"></small></h4><ol id="klist"></ol></div>
+      <div class="kfeed"><h4>Tepki verenler <b id="kcnt">0</b><small id="kneed"></small></h4><ol id="klist"></ol></div>
       <div class="ktime"><i id="ktime"></i></div>
     </div>
     <div class="kend" id="kend"></div>`;
@@ -89,16 +89,17 @@ export function buildCrisisOverlay(host, info) {
       const L = el.querySelector('#klist');
       k.feed.forEach(e => {
         if (shown.has(e.key)) return; shown.add(e.key);
-        const pid = e.key.split(':')[0];
+        const pid = e.key.split(':')[0] + (e.dr ? ':dr' : '');
         let li = rowsBy.get(pid);
         if (!li) { li = document.createElement('li'); rowsBy.set(pid, li); li.dataset.sec = e.sec; }
         else { li.remove(); li.style.animation = 'none'; void li.offsetWidth; li.style.animation = ''; }
-        const mw = (k.res[pid] ?? e.mw);
-        li.innerHTML = `<span class="kav">${esc(e.avatar || '⚡')}</span><b>${esc(e.name)}</b><em>+${fmt(mw, 1)} MW</em><small>${fmt(+li.dataset.sec, 1)} sn</small>`;
+        const mw = e.dr ? e.mw : (k.res[pid] ?? e.mw);
+        if (e.dr) li.className = 'dr';
+        li.innerHTML = `<span class="kav">${esc(e.avatar || '⚡')}</span><b>${esc(e.name)}${e.dr ? ' <i>gönüllü yük attı</i>' : ''}</b><em>${e.dr ? '−' : '+'}${fmt(mw, 1)} MW</em><small>${fmt(+li.dataset.sec, 1)} sn</small>`;
         L.prepend(li);
         while (L.children.length > 7) L.lastChild.remove();
       });
-      el.querySelector('#kcnt').textContent = Object.keys(k.res).length;
+      el.querySelector('#kcnt').textContent = rowsBy.size;
       el.querySelector('#kneed').textContent = k.need > 0.05 ? `açık: ${fmt(k.need, 1)} MW` : sim.shed > 0 && sim.res < 0.01 ? 'açık yük atılarak kapandı' : 'ihtiyaç doldu ✓';
     },
     finish(sum) {
@@ -106,8 +107,8 @@ export function buildCrisisOverlay(host, info) {
       const okk = sum.stages === 0;
       end.innerHTML = `<div class="kcard ${okk ? 'ok' : 'bad'}">
         <h2>${okk ? '✅ Frekans kurtarıldı!' : sum.stages >= C.ufls.length ? '🌑 Büyük karartma!' : '⚠ Kısmi karartma'}</h2>
-        <p>En düşük frekans <b>${fmt(sum.nadir)} Hz</b>${okk ? ', yük atmaya gerek kalmadı.' : `: ${sum.stages} kademe yük atıldı, <b>${sum.shedCount} fabrika</b> karanlıkta kaldı.`} Oyuncular <b>${fmt(sum.resMW, 1)} MW</b> rezerv verdi.</p>
-        ${sum.top.length ? `<h4>En hızlı mühendisler</h4><ol class="ktop">${sum.top.map(t => `<li><span>${esc(t.avatar || '')}</span><b>${esc(t.name)}</b><small>${fmt(t.sec, 1)} sn · ${fmt(t.mw, 1)} MW</small>${sum.money ? `<em>+${fmt(t.pay, 1)} M TL</em>` : ''}</li>`).join('')}</ol>` : '<p class="muted">Kimse rezerv vermedi.</p>'}
+        <p>En düşük frekans <b>${fmt(sum.nadir)} Hz</b>${okk ? ', yük atmaya gerek kalmadı.' : `: ${sum.stages} kademe yük atıldı, <b>${sum.shedCount} fabrika</b> karanlıkta kaldı.`} Üreticiler <b>${fmt(sum.resMW, 1)} MW</b> rezerv verdi${sum.drMW ? `, fabrikalar <b>${fmt(sum.drMW, 1)} MW</b> yükü gönüllü attı` : ''}.</p>
+        ${sum.top.length ? `<h4>En hızlı mühendisler</h4><ol class="ktop">${sum.top.map(t => `<li><span>${esc(t.avatar || '')}</span><b>${esc(t.name)}</b><small>${fmt(t.sec, 1)} sn · ${t.dr ? '−' : ''}${fmt(t.mw, 1)} MW${t.dr ? ' gönüllü' : ''}</small>${sum.money ? `<em>+${fmt(t.pay, 1)} M TL</em>` : ''}</li>`).join('')}</ol>` : '<p class="muted">Kimse rezerv vermedi.</p>'}
         <p class="muted small">${sum.money ? 'Rezerv ödemeleri ve yük atma kayıpları kasalara işlendi.' : 'Antrenman turu: para işlenmedi.'}</p>
         <button class="primary" id="kgo">Devam ▶ <small id="kauto"></small></button></div>`;
       return new Promise(res => {

@@ -29,6 +29,8 @@ export function tipsFor(p, r, res) {
   const avg = lm.reduce((a, v) => a + v, 0) / Math.max(1, lm.length);
   const n = BUS_IDX[p.cfg.bus];
   const behindBinding = res.binding.some(b => [LINES[b.line][0], LINES[b.line][1]].includes(p.cfg.bus) || false);
+  if (r.vPen > 0) tips.push(`Baranın gerilimi ${r.V.toFixed(3)} pu'ya düştü (sınır 0,95). Uzak santrallerden gelen enerji hatlarda reaktif güç kaybettiriyor; makinelerin zarar gördü. Talebini azaltmak gerilimi yükseltir.`);
+  if (r.qPay > 0 && r.qOut > 3) tips.push(`Santralin ${r.qOut.toFixed(1)} Mvar reaktif güç vererek çevredeki fabrikaların gerilimini tuttu ve bunun için ödeme aldı. Fabrikalara yakın olmak bu ödemeyi artırır.`);
   if (r.lineFee > 0) tips.push(`Yakınında ${p.role === 'uretici' ? 'fabrika' : 'santral'} yok: enerji ${r.hops} hat öteden geliyor, bu yüzden MWh başına ${tl(r.lineFee)} TL hat ücreti ödedin. Yerin sabit; ${p.role === 'uretici' ? 'teklifini bu ücreti karşılayacak kadar yüksek tut' : 'sadece kârlı olduğun kadar talep et'}.`);
   if (p.role === 'uretici') {
     if (r.isolated) tips.push(`Bölgen hiçbir fabrikaya bağlı değil. Hat sadece iki ucunda da oyuncu varsa çalışır; elektriğini satabileceğin kimse olmadığı için üretemedin.`);

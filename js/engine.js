@@ -2,7 +2,7 @@
 // Newton-Raphson AC güç akışı ve orantılı paylaşım (Bialek) ile akış izleme.
 import {
   BUSES, BUS_IDX, LINES, REGIONS, TECHS, SECTORS, BASE_MVA, PRICE_CAP, VOLL,
-  HOURS, CRF_DAY, lineFeeFor, offerRange, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
+  HOURS, CRF_DAY, lineFeeFor, V_MIN, LOWV_PENALTY, Q_PAY, offerRange, FACTORY_BUDGET, MIN_SERVED, PRODUCER_BUDGET, UNSERVED_PENALTY, techMC, techCF,
 } from './data.js';
 
 const N = BUSES.length;
@@ -464,6 +464,9 @@ export function runRound(players, opts = {}) {
     const n = BUS_IDX[g.bus], price = lmp[n] ?? 0;
     const lf = lineFeeFor('uretici', p.cfg.bus, players, p.id, [...outLines]);
     const revenue = P * price * HOURS, varCost = P * g.mc * HOURS, netFee = P * lf.fee * HOURS;
+    // reaktif güç desteği: baradaki Q enjeksiyonunun bu santrale düşen payı (aktif güç oranında)
+    const Qbus = ac.converged && Pgen[n] > 1e-6 ? Math.max(0, (ac.Qinj[n] || 0) + Qload[n]) : 0;
+    const qOut = Pgen[n] > 1e-6 ? Qbus * P / Pgen[n] : 0, qPay = qOut * Q_PAY * HOURS;
     const fixed = capexOf({ ...p.cfg, mw: g.mw }) * 1e6 * CRF_DAY;
     // akış izleme: üretimin hangi fabrikalara gittiği
     const share = prodGenAtBus[n] > 1e-6 ? P / prodGenAtBus[n] : 0;
@@ -479,7 +482,8 @@ export function runRound(players, opts = {}) {
       isolated: !facts.some(f => topo.comp[BUS_IDX[f.cfg.bus]] === topo.comp[n]),
       role: 'uretici', P, avail: g.pmax, mw: g.mw, lmp: price, revenue, varCost, fixed,
       hops: lf.hops, lineFee: lf.fee, netFee,
-      profit: revenue - varCost - fixed - netFee, co2: P * TECHS[p.cfg.tech].co2 * HOURS,
+      V: ac.V[n], qOut, qPay,
+      profit: revenue - varCost - fixed - netFee + qPay, co2: P * TECHS[p.cfg.tech].co2 * HOURS,
       util: g.pmax > 0 ? P / g.pmax : 0, cf: g.cf, mc: g.mc, offer: g.cost, to, share,
     };
   });
@@ -489,6 +493,7 @@ export function runRound(players, opts = {}) {
     const lf = lineFeeFor('fabrika', p.cfg.bus, players, p.id, [...outLines]);
     const bill = mw * price * HOURS, value = mw * s.value * HOURS, netFee = mw * lf.fee * HOURS;
     const penalty = Math.max(0, p.cfg.mw - mw) * UNSERVED_PENALTY * HOURS;
+    const V = ac.V[n] ?? 1, vPen = V < V_MIN ? mw * HOURS * LOWV_PENALTY * (V_MIN - V) / 0.01 : 0;
     const from = [];
     const loadShare = Pload[n] > 1e-6 ? mw / Pload[n] : 0;
     prods.forEach(q => {
@@ -501,7 +506,8 @@ export function runRound(players, opts = {}) {
       isolated: !gens.some(g => topo.comp[BUS_IDX[g.bus]] === topo.comp[n] && g.pmax > 0.1),
       role: 'fabrika', served: mw, req: p.cfg.mw, ratio: mw / p.cfg.mw, lmp: price, bill, value,
       hops: lf.hops, lineFee: lf.fee, netFee,
-      profit: value - bill - penalty - netFee, penalty, budget: FACTORY_BUDGET * 1e6, from,
+      V, vPen,
+      profit: value - bill - penalty - netFee - vPen, penalty, budget: FACTORY_BUDGET * 1e6, from,
     };
   });
 
