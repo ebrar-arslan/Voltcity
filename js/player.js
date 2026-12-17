@@ -104,7 +104,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       if (!AVATARS.includes(me.avatar)) me.avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
       s.innerHTML = `<div class="joinhero">
           <div class="jpin"><div class="jtag" id="jtag">${esc(me.name || 'Adın')}</div><div class="jhead"><span id="jav">${me.avatar}</span></div><div class="jstem"></div></div>
-          <h1>VoltCity'e hoş geldin</h1>
+          <h1>VoltCity'ye hoş geldin</h1>
           <p>Şehrin elektriğini sınıfça yöneteceksiniz. Santral kurup elektrik satacak ya da fabrika işletip elektrik alacaksın.</p>
           <span class="jroom">Oda ${esc(room)}</span>
         </div>
