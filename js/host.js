@@ -314,10 +314,10 @@ export function startHost({ solo = false } = {}) {
     // botlar: çoğu birkaç saniye içinde tepki verir
     prods.filter(p => p.bot && p !== trip).forEach(p => {
       if (Math.random() < 0.18) return;
-      const d0 = 2500 + Math.random() * 6000, n = 1 + Math.floor(Math.random() * KC.taps);
+      const d0 = 1200 + Math.random() * 4000, n = 1 + Math.floor(Math.random() * KC.taps);
       for (let i = 1; i <= n; i++) setTimeout(() => crisisTap(p.id, i), d0 + (i - 1) * (300 + Math.random() * 400));
     });
-    facs.filter(p => p.bot && drHead[p.id]).forEach(p => { if (Math.random() < 0.45) setTimeout(() => crisisDR(p.id), 3000 + Math.random() * 6000); });
+    facs.filter(p => p.bot && drHead[p.id]).forEach(p => { if (Math.random() < 0.45) setTimeout(() => crisisDR(p.id), 2000 + Math.random() * 4000); });
     await new Promise(done => {
       let last = performance.now(), lastSend = 0;
       const loop = () => {

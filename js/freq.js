@@ -5,13 +5,13 @@
 // P_atılan: frekans altı yük atma (UFLS) kademeleri
 export const F0 = 50;
 export const CRISIS = {
-  H: 5,            // s, sistem eylemsizlik sabiti
+  H: 7,            // s, sistem eylemsizlik sabiti
   D: 1.5,          // pu/pu, yük sönümü
   R: 0.05,         // hız regülatörü eğimi (droop)
   Tg: 2.0,         // s, regülatör gecikmesi
   autoMax: 0.04,   // pu, otomatik primer rezervin üst sınırı
   ramp: 1.2,       // s, oyuncu rezervinin tam devreye girme süresi (sim zamanı)
-  slow: 5,         // ağır çekim çarpanı (gerçek saniye / sim saniyesi)
+  slow: 3,         // ağır çekim çarpanı (gerçek saniye / sim saniyesi)
   simDur: 5,       // s, sim süresi
   headroom: 0.3,   // oyuncu kapasitesinin rezerv için ayrılabilen kısmı
   taps: 3,         // rezerv kaç parçada verilir

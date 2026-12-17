@@ -112,7 +112,7 @@ export function buildCrisisOverlay(host, info) {
         <p class="muted small">${sum.money ? 'Rezerv ödemeleri ve yük atma kayıpları kasalara işlendi.' : 'Antrenman turu: para işlenmedi.'}</p>
         <button class="primary" id="kgo">Devam ▶ <small id="kauto"></small></button></div>`;
       return new Promise(res => {
-        let left = 12;
+        let left = 7;
         const tick = setInterval(() => { left--; const a = end.querySelector('#kauto'); if (a) a.textContent = `(${left})`; if (left <= 0) done(); }, 1000);
         const done = () => { clearInterval(tick); el.remove(); res(); };
         end.querySelector('#kgo').onclick = done;
