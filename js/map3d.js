@@ -170,7 +170,7 @@ export function createMap(container, { onPick } = {}) {
     }
   }
   const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 600);
-  camera.position.set(-14, 66, 104);
+  camera.position.set(-10, 88, 116);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(-4, 0, 6); controls.enableDamping = true; controls.maxPolarAngle = 1.35; controls.minDistance = 20; controls.maxDistance = 190;
   controls.autoRotateSpeed = 0.4;
@@ -186,7 +186,7 @@ export function createMap(container, { onPick } = {}) {
   const moveBy = v => { controls.target.add(v); camera.position.add(v); };
   let fly = null; // {target, offset}
   const VIEWS = {
-    tum: { t: [-6, 0, 6], d: [0, 92, 104] },
+    tum: { t: [-6, 0, 2], d: [0, 104, 112] },
     deniz: { t: [-50, 0, 2], d: [22, 52, 58] },
     kiyi: { t: [-22, 0, 0], d: [0, 46, 52] },
     sanayi: { t: [10, 0, -26], d: [0, 46, 52] },
@@ -439,16 +439,41 @@ export function createMap(container, { onPick } = {}) {
     if (p.role === 'uretici') {
       const t = c.tech;
       if (t === 'ruzgar') {
-        const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.3, 6, 8), mat('#f1f5f9')); tower.position.y = 3; g.add(tower);
-        const hub = new THREE.Group(); hub.position.set(0, 6, 0.3); g.add(hub);
-        for (let k = 0; k < 3; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3, 0.08), mat('#ffffff')); bl.position.y = 1.5; const arm = new THREE.Group(); arm.rotation.z = k * 2.094; arm.add(bl); hub.add(arm); }
-        anim.rotor = hub;
-        if (BUSES[BUS_IDX[c.bus]]?.region === 'acik') { const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.2, 8), mat('#facc15')); tp.position.y = 0.3; g.add(tp); }
-      } else if (t === 'gunes') {
-        for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
-          const pn = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.9), mat('#1e3a8a', { emissive: '#0b1a40' }));
-          pn.position.set(-1.6 + i * 1.6, 0.6, -0.6 + j * 1.2); pn.rotation.x = -0.5; g.add(pn);
+        // rüzgâr çiftliği: MW'a göre 1-4 türbin, dönen pervaneler
+        const n = Math.max(1, Math.min(4, Math.round((c.mw || 20) / 18)));
+        const sea = BUSES[BUS_IDX[c.bus]]?.region === 'acik';
+        const spots = [[0, 0], [-2.6, 2.2], [2.6, 2.0], [0.2, -2.8]];
+        anim.rotors = [];
+        for (let k = 0; k < n; k++) {
+          const [ox, oz] = spots[k], tg = new THREE.Group(); tg.position.set(ox, 0, oz); g.add(tg);
+          const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.32, 7.5, 10), mat('#f8fafc')); tower.position.y = 3.75; tg.add(tower);
+          const nac = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 1.1), mat('#e2e8f0')); nac.position.set(0, 7.5, 0); tg.add(nac);
+          const hub = new THREE.Group(); hub.position.set(0, 7.5, 0.62); tg.add(hub);
+          hub.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mat('#ffffff')));
+          for (let j = 0; j < 3; j++) {
+            const arm = new THREE.Group(); arm.rotation.z = j * 2.094;
+            const bl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.4, 0.07), mat('#ffffff')); bl.position.y = 1.8; bl.scale.x = 0.9; arm.add(bl);
+            const tip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.45, 0.08), mat('#ef4444', { emissive: '#7f1d1d' })); tip.position.y = 3.3; arm.add(tip);
+            hub.add(arm);
+          }
+          hub.rotation.z = k * 0.7;
+          anim.rotors.push(hub);
+          if (sea) { const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 1.4, 10), mat('#facc15')); tp.position.y = 0.2; tg.add(tp); }
         }
+        anim.rotor = anim.rotors[0];
+      } else if (t === 'gunes') {
+        // güneş tarlası: MW'a göre 2-5 sıra, ayaklı ve parlak paneller
+        const rows = Math.max(2, Math.min(5, Math.round((c.mw || 20) / 14)));
+        const cell = mat('#1d4ed8', { emissive: '#1e3a8a' }), frame = mat('#cbd5e1'), leg = mat('#64748b');
+        for (let r = 0; r < rows; r++) for (let i = 0; i < 4; i++) {
+          const px = -2.7 + i * 1.8, pz = -((rows - 1) * 1.3) / 2 + r * 1.3;
+          const pg = new THREE.Group(); pg.position.set(px, 0, pz); g.add(pg);
+          const lg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.08), leg); lg.position.y = 0.35; pg.add(lg);
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 1.05), frame); fr.position.y = 0.75; fr.rotation.x = -0.55; pg.add(fr);
+          const pn = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.95), cell); pn.position.y = 0.79; pn.rotation.x = -0.55; pg.add(pn);
+          for (let q = 1; q < 4; q++) { const ln = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.96), frame); ln.position.set(-0.8 + q * 0.4, 0.8, 0); ln.rotation.x = -0.55; pg.add(ln); }
+        }
+        anim.glint = cell;
       } else if (t === 'dogalgaz') {
         const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.6), mat('#d1d5db')); b.position.y = 0.7; g.add(b);
         const s = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 3, 8), mat('#9ca3af')); s.position.set(0.7, 2, 0); g.add(s);
@@ -468,11 +493,11 @@ export function createMap(container, { onPick } = {}) {
       for (let k = 0; k < 3; k++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.5, 2), mat('#e5e7eb')); r.position.set(-0.86 + k * 0.86, 1.5, 0); r.rotation.z = 0.5; g.add(r); }
       const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 2.4, 8), mat('#6b7280')); ch.position.set(1, 2, 0.6); g.add(ch);
     }
-    const hit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 5, 3.4), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 2;
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 2;
     hit.userData = { kind: 'player', id: p.id }; g.add(hit);
     const icon = p.role === 'uretici' ? (TECHS[c.tech]?.icon || '') : (SECTORS[c.sector]?.icon || '');
     const label = pinSprite(p.name, p.avatar, ROLE_COLOR[p.role], icon);
-    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 7.5 : 3.2; g.add(label);
+    label.position.y = p.role === 'uretici' && c.tech === 'ruzgar' ? 10 : 3.2; g.add(label);
     return { g, hit, anim, label, sig: '' , icon };
   }
   const feederGrp = new THREE.Group(); scene.add(feederGrp);
@@ -778,7 +803,7 @@ export function createMap(container, { onPick } = {}) {
     if (pingT < 1) { pingT = Math.min(1, pingT + dt / 3.5); const k = (pingT * 3) % 1; pingRing.scale.setScalar(1 + 3 * k); pingRing.material.opacity = (1 - k) * (pingT < 1 ? 1 : 0); pingRing.visible = pingT < 1; }
     for (const [, o] of playerObj) {
       if (o.growT !== undefined && o.growT < 1 && !o.collapsed) { o.growT = Math.min(1, o.growT + dt * 1.4); o.g.scale.setScalar(Math.max(0.01, back(o.growT))); }
-      if (o.anim.rotor) o.anim.rotor.rotation.z -= dt * (0.6 + 4 * (o.output || 0));
+      if (o.anim.rotor) { const sp = dt * (0.6 + 4 * (o.output || 0)); (o.anim.rotors || [o.anim.rotor]).forEach(r => { r.rotation.z -= sp; }); }
       if (o.anim.smoke && (o.output || 0) > 0.05 && smokeT > 0.25 && smokes.length < 140) {
         const s = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: o.anim.smoke.color, transparent: true, opacity: 0.6, depthWrite: false }));
         const wp = new THREE.Vector3(o.anim.smoke.x, o.anim.smoke.y, 0); o.g.localToWorld(wp); s.position.copy(wp);

@@ -39,7 +39,7 @@ export function allowedAt(role, kind, busId) {
   return true;
 }
 
-// 20 bara. x,z harita koordinatları; batı = deniz (x < -32).
+// 27 bara (27 oyuncu). x,z harita koordinatları; batı = deniz (x < -32).
 export const BUSES = [
   { id: 1,  name: 'Liman TM',         region: 'kiyi',   x: -27, z: -4,  load: [0, 0] },
   { id: 2,  name: 'Fener TM',         region: 'kiyi',   x: -24, z: -28, load: [21.7, 12.7] },
@@ -61,6 +61,13 @@ export const BUSES = [
   { id: 18, name: 'Tersane TM',       region: 'sanayi', x: 14,  z: -38, load: [12.0, 4.0] },
   { id: 19, name: 'Ayçiçeği Trafo',   region: 'ova',    x: 20,  z: 52,  load: [0, 0] },
   { id: 20, name: 'Yeni Mahalle TM',  region: 'sehir',  x: -12, z: 30,  load: [8.0, 3.0] },
+  { id: 21, name: 'Kuzey Burnu TM',   region: 'kiyi',   x: -24, z: -52, load: [0, 0] },
+  { id: 22, name: 'Yunus Adası',      region: 'acik',   x: -62, z: 58,  load: [0, 0] },
+  { id: 23, name: 'Bağlar Trafo',     region: 'ova',    x: -4,  z: 62,  load: [0, 0] },
+  { id: 24, name: 'Kayalık Tepe TM',  region: 'dag',    x: 60,  z: -44, load: [0, 0] },
+  { id: 25, name: 'Kuzey OSB TM',     region: 'sanayi', x: -8,  z: -64, load: [0, 0] },
+  { id: 26, name: 'Göl Kenarı TM',    region: 'sehir',  x: 34,  z: 22,  load: [0, 0] },
+  { id: 27, name: 'Demir Çelik TM',   region: 'sanayi', x: 36,  z: -48, load: [0, 0] },
 ];
 export const BUS_IDX = Object.fromEntries(BUSES.map((b, i) => [b.id, i]));
 
@@ -95,6 +102,19 @@ export const LINES = [
   [19, 8, 0.03000, 0.10000, 0.0, 30, 0],
   [20, 6, 0.05000, 0.12000, 0.0, 40, 0],
   [20, 5, 0.06000, 0.15000, 0.0, 35, 0],
+  [21, 2, 0.04000, 0.13000, 0.0, 35, 0],
+  [21, 25, 0.04000, 0.12000, 0.0, 35, 0],
+  [22, 17, 0.02500, 0.12000, 0.1500, 30, 2],
+  [22, 5, 0.03000, 0.14000, 0.2000, 30, 2],
+  [23, 8, 0.03000, 0.10000, 0.0, 30, 0],
+  [23, 20, 0.04000, 0.13000, 0.0, 30, 0],
+  [24, 14, 0.06000, 0.16000, 0.0, 25, 0],
+  [24, 27, 0.05000, 0.14000, 0.0, 30, 0],
+  [25, 3, 0.03000, 0.11000, 0.0, 40, 0],
+  [26, 10, 0.04000, 0.12000, 0.0, 35, 0],
+  [26, 11, 0.04000, 0.12000, 0.0, 35, 0],
+  [27, 18, 0.03500, 0.12000, 0.0, 35, 0],
+  [27, 9, 0.04000, 0.13000, 0.0, 35, 0],
 ];
 
 // Üretim teknolojileri. capex: milyon TL/MW, fuel: TL/MWh, co2: t/MWh
@@ -178,7 +198,7 @@ export function lineFeeFor(role, bus, players, selfId, out = []) {
 }
 
 // Oyuncu karakterleri
-export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', '🦄', '🐧', '🐵', '🐰', '🐻', '🐶', '🐱', '🐲', '🦉', '🐢', '🦋', '🐝', '🦈', '🐳', '🦩', '🐺', '🦔'];
+export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', '🦄', '🐧', '🐵', '🐰', '🐻', '🐶', '🐱', '🐲', '🦉', '🐢', '🦋', '🐝', '🦈', '🐳', '🦩', '🐺', '🦔', '🐮', '🐷', '🦒', '🐘', '🦜', '🐞'];
 // harita renkleri: parlak ve birbirinden çok farklı
 export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
 // frekans krizi bu turlarda 'Hesapla'dan önce kendiliğinden çıkar (sürpriz)

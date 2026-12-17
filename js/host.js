@@ -115,6 +115,12 @@ export function startHost({ solo = false } = {}) {
       let p = S.players[pid];
       if (!p) {
         if (S.round >= 2) return; // eleme sonrası katılım yok
+        if (list().length >= BUSES.length) {
+          // harita dolu: gerçek oyuncuya yer açmak için bir botu çıkar
+          const bot = list().reverse().find(q => q.bot);
+          if (!bot) return;
+          delete S.players[bot.id]; S.order = S.order.filter(x => x !== bot.id);
+        }
         p = S.players[pid] = { id: pid, name: uniqueName(name, pid), avatar: AVATARS.includes(d.avatar) ? d.avatar : AVATARS[0], role: assignRole(), cfg: null, ok: false, out: false, bot: false, joined: Date.now(), cash: START_CASH, ledger: [] };
         S.order.push(pid);
         toast(`${dn(p)} katıldı (${roleLabel(p.role)})`);
@@ -147,7 +153,7 @@ export function startHost({ solo = false } = {}) {
     return n;
   }
   function assignRole() {
-    // arsa sayısına göre: 11 üretici, 9 fabrika arsası
+    // arsa sayısına göre: 15 üretici, 12 fabrika arsası
     const ps = list(); const prod = ps.filter(p => p.role === 'uretici').length, fac = ps.length - prod;
     const slotsP = BUSES.filter(b => slotOf(b.id) === 'uretici').length, slotsF = BUSES.length - slotsP;
     if (prod >= slotsP && fac < slotsF) return 'fabrika';
@@ -185,6 +191,8 @@ export function startHost({ solo = false } = {}) {
 
   /* ------------------------------------------------ oyun akışı */
   function addBots(n) {
+    n = Math.min(n, BUSES.length - list().length);
+    if (n <= 0) { toast(`Harita dolu: ${BUSES.length} arsanın hepsi kapıldı`); return; }
     for (let i = 0; i < n; i++) {
       const id = 'bot' + Math.random().toString(36).slice(2, 8);
       const used = new Set(list().map(p => p.name));
