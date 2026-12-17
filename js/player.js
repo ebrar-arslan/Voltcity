@@ -216,7 +216,16 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   }
   function faultBar() {
     const f = st?.faults || [];
-    return f.length ? `<div class="faultbar">⚡ Arızalı hat: ${f.map(l => `${esc(busName(LINES[l][0]))} – ${esc(busName(LINES[l][1]))}`).join(', ')}. Bu tur elektrik buradan geçemez.</div>` : '';
+    if (!f.length) return '';
+    let mine = '';
+    const bus = myP()?.cfg?.bus ?? me.draft?.bus;
+    if (bus != null) {
+      const myLines = LINES.map((L, l) => l).filter(l => LINES[l][0] === bus || LINES[l][1] === bus);
+      const broken = myLines.filter(l => f.includes(l)), alive = myLines.filter(l => !f.includes(l));
+      const other = l => busName(LINES[l][0] === bus ? LINES[l][1] : LINES[l][0]);
+      if (broken.length) mine = `<br><b>Senin ${myLines.length} hattından ${broken.length} tanesi koptu.</b> ${alive.length ? `Enerjin geriye kalan ${alive.map(l => `<b>${esc(other(l))}</b>`).join(', ')} hattı üzerinden dolaşarak gidiyor; yol uzadığı için hat ücretin artabilir.` : ''}`;
+    }
+    return `<div class="faultbar">⚡ Arızalı hat: ${f.map(l => `${esc(busName(LINES[l][0]))} – ${esc(busName(LINES[l][1]))}`).join(', ')}. Bu tur elektrik buradan geçemez.${mine}</div>`;
   }
   function takenByOthers() { const p = myP(); return new Set((st?.players || []).filter(q => q.id !== p?.id && q.cfg?.bus && !q.out).map(q => q.cfg.bus)); }
   function bindMini(p, locked) {
@@ -236,7 +245,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     const d = me.draft; const el = $('#businfo'); if (!el) return;
     if (!d?.bus) { el.innerHTML = '<p class="muted">Henüz yer seçmedin.</p>'; return; }
     const B = BUSES[BUS_IDX[d.bus]], R = REGIONS[B.region];
-    const lfee = lineFeeFor(p.role, d.bus, (st?.players || []).filter(q => q.cfg), p.id);
+    const lfee = lineFeeFor(p.role, d.bus, (st?.players || []).filter(q => q.cfg), p.id, st?.faults || []);
     const what = p.role === 'fabrika' ? 'santral' : 'fabrika';
     const conn = lfee.hops == null ? `<p class="small muted">Henüz hiç ${what} seçilmedi. Yakınında ${what} olmazsa hat ücreti ödersin.</p>`
       : lfee.hops <= 1 ? `<p class="small ok">✅ Hemen yanında ${what} var: hat ücreti yok.</p>`

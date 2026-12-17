@@ -462,7 +462,7 @@ export function runRound(players, opts = {}) {
   prods.forEach(p => {
     const i = gens.findIndex(g => g.id === p.id), g = gens[i], P = base.g[i];
     const n = BUS_IDX[g.bus], price = lmp[n] ?? 0;
-    const lf = lineFeeFor('uretici', p.cfg.bus, players, p.id);
+    const lf = lineFeeFor('uretici', p.cfg.bus, players, p.id, [...outLines]);
     const revenue = P * price * HOURS, varCost = P * g.mc * HOURS, netFee = P * lf.fee * HOURS;
     const fixed = capexOf({ ...p.cfg, mw: g.mw }) * 1e6 * CRF_DAY;
     // akış izleme: üretimin hangi fabrikalara gittiği
@@ -486,7 +486,7 @@ export function runRound(players, opts = {}) {
   facts.forEach(p => {
     const n = BUS_IDX[p.cfg.bus], s = SECTORS[p.cfg.sector], price = lmp[n] ?? 0;
     const mw = served[p.id];
-    const lf = lineFeeFor('fabrika', p.cfg.bus, players, p.id);
+    const lf = lineFeeFor('fabrika', p.cfg.bus, players, p.id, [...outLines]);
     const bill = mw * price * HOURS, value = mw * s.value * HOURS, netFee = mw * lf.fee * HOURS;
     const penalty = Math.max(0, p.cfg.mw - mw) * UNSERVED_PENALTY * HOURS;
     const from = [];

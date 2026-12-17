@@ -148,21 +148,27 @@ export const ROUND_INFO = {
 // Hat ücreti: en yakın karşı taraf (üretici için fabrika, fabrika için santral) kaç hat ötede?
 // Aynı bölge ya da komşu bölge ücretsiz; her ek hat için MWh başına LINE_FEE.
 export const LINE_FEE = 250; // TL/MWh, fazladan geçilen her hat için
-export const HOPS = (() => {
-  const n = BUSES.length, idx = Object.fromEntries(BUSES.map((b, i) => [b.id, i]));
+// arızalı hatlar (out) atlanarak hat sayısı mesafesi
+function hopsFrom(out = []) {
+  const n = BUSES.length, idx = Object.fromEntries(BUSES.map((b, i) => [b.id, i])), skip = new Set(out);
   const adj = BUSES.map(() => []);
-  LINES.forEach(([f, t]) => { adj[idx[f]].push(idx[t]); adj[idx[t]].push(idx[f]); });
+  LINES.forEach(([f, t], l) => { if (skip.has(l)) return; adj[idx[f]].push(idx[t]); adj[idx[t]].push(idx[f]); });
   return BUSES.map((_, s) => {
     const d = new Array(n).fill(Infinity); d[s] = 0; const q = [s];
     for (let k = 0; k < q.length; k++) for (const v of adj[q[k]]) if (d[v] === Infinity) { d[v] = d[q[k]] + 1; q.push(v); }
     return d;
   });
-})();
-// players: [{role, cfg:{bus}}]; dönen: {hops, fee} (karşı taraf yoksa hops = null)
-export function lineFeeFor(role, bus, players, selfId) {
+}
+export const HOPS = hopsFrom();
+const hopsCache = new Map();
+// players: [{role, cfg:{bus}}]; dönen: {hops, fee} (karşı taraf yoksa hops = null). out: arızalı hatlar
+export function lineFeeFor(role, bus, players, selfId, out = []) {
+  const key = [...out].sort((a, b) => a - b).join(',');
+  if (!hopsCache.has(key)) { if (hopsCache.size > 20) hopsCache.clear(); hopsCache.set(key, out.length ? hopsFrom(out) : HOPS); }
+  const H = hopsCache.get(key);
   const i = BUSES.findIndex(b => b.id === bus);
   let best = Infinity;
-  players.forEach(q => { if (q.id !== selfId && q.role !== role && q.cfg?.bus && !q.out) best = Math.min(best, HOPS[i][BUSES.findIndex(b => b.id === q.cfg.bus)]); });
+  players.forEach(q => { if (q.id !== selfId && q.role !== role && q.cfg?.bus && !q.out) best = Math.min(best, H[i][BUSES.findIndex(b => b.id === q.cfg.bus)]); });
   if (best === Infinity) return { hops: null, fee: 0 };
   return { hops: best, fee: Math.max(0, best - 1) * LINE_FEE };
 }
