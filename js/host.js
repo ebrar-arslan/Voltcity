@@ -327,6 +327,7 @@ export function startHost({ solo = false } = {}) {
     kr.pay = Object.fromEntries(Object.entries(pay).map(([k, v]) => [k, +v.toFixed(2)]));
     kr.sum = { nadir: +sim.nadir.toFixed(2), stages: sim.stage, shedCount: kr.shed.length, resMW: Object.values(kr.res).reduce((a, v) => a + v, 0), money, first: Object.fromEntries(Object.entries(kr.first).map(([k, v]) => [k, +v.toFixed(1)])) };
     sendKr(true);
+    (S.stats ||= {}).nadir = Math.min(S.stats.nadir || 99, sim.nadir);
     if (sim.stage === 0) { chime(); confetti(); }
     await ui.finish({ ...kr.sum, top });
     map.crisisEnd();
@@ -366,6 +367,11 @@ export function startHost({ solo = false } = {}) {
       }
     });
     pendingOut = new Set(outs);
+    {
+      const fac = Object.values(res.results).filter(r => r.role === 'fabrika' && r.served > 0);
+      const mw = fac.reduce((a, r) => a + r.served, 0);
+      (S.stats ||= {})[S.round] = { mw, lmp: mw ? fac.reduce((a, r) => a + (r.lmp || 0) * r.served, 0) / mw : 0, bind: (res.binding || []).map(b => ({ line: b.line, shadow: b.shadow })), cong: res.congestionCost || 0 };
+    }
     S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail, warn: r.warn }]));
     if (S.round === LAST_ROUND) {
       S.podium = ps.filter(p => !p.out).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
@@ -566,6 +572,7 @@ export function startHost({ solo = false } = {}) {
             <h1>Voltaşehir'in elektriğini siz yöneteceksiniz</h1>
             <p>Telefonunla QR kodu okut ya da adresi aç. Rolün (üretici ya da fabrika) rastgele verilecek. Yerini, teknolojini ve fiyatını sen seçeceksin; sonra gerçek bir AC güç akışı herkesin kaderini belirleyecek.</p>
             ${solo ? '<p class="muted">Solo prova: önce "📱 Ben de oynayayım" ile kendi telefonunu aç ve adını yaz, sonra "🤖 5 bot ekle" ile sınıfı doldur ve turu başlat.</p>' : `<div class="joinurl">${esc(url.replace(/^https?:\/\//, ''))}</div><div class="bigcode">Oda kodu: <b>${esc(S.room)}</b></div>`}
+            <div class="lcount"><b>${ps.length}</b><span>/ ${BUSES.length} kişi bağlandı</span><small>⚡ ${ps.filter(p => p.role === 'uretici').length} üretici · 🏭 ${ps.filter(p => p.role === 'fabrika').length} fabrika · ${Math.max(0, BUSES.length - ps.length)} arsa boş</small></div>
             <div class="chips">${ps.map(p => `<span class="chip ${p.role}">${esc(dn(p))}</span>`).join('') || '<span class="muted">Henüz kimse yok…</span>'}</div>
           </div>
           ${solo ? '' : `<div class="qr">${qrSvg(url)}</div>`}
@@ -584,6 +591,7 @@ export function startHost({ solo = false } = {}) {
           ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${mm(cashOf(pl[i]))}</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
         </div>
         <p class="drum">Ve Voltaşehir'in Baş Mühendisi…</p>
+        ${engSummary()}
         <p class="after">Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Herkes kendi sırasını telefonunda görebilir.</p>
         <button id="finClose">Haritaya dön</button>
       </div>`;
@@ -592,6 +600,19 @@ export function startHost({ solo = false } = {}) {
       return;
     }
     if (S.phase !== 'computing') { o.className = 'overlay'; o.innerHTML = ''; }
+  }
+  function engSummary() {
+    const st = S.stats || {}, rs = Object.keys(st).filter(k => /^\d+$/.test(k) && +k >= 2).map(k => st[k]);
+    const all = rs.length ? rs : Object.keys(st).filter(k => /^\d+$/.test(k)).map(k => st[k]);
+    if (!all.length) return '';
+    const mwh = all.reduce((a, r) => a + r.mw, 0), avg = mwh ? all.reduce((a, r) => a + r.lmp * r.mw, 0) / mwh : 0;
+    const lines = {}; all.forEach(r => (r.bind || []).forEach(b => { lines[b.line] = (lines[b.line] || 0) + b.shadow + 1; }));
+    const top = Object.entries(lines).sort((a, b) => b[1] - a[1])[0];
+    const parts = [`Ortalama piyasa fiyatı: <b>${tl(avg)} TL/MWh</b>`];
+    if (top) parts.push(`En büyük darboğaz: <b>${esc(lineName(+top[0]))}</b>`);
+    parts.push(`Toplam tıkanma maliyeti: <b>${mm(all.reduce((a, r) => a + r.cong, 0) * PERIOD_DAYS / 1e6)}</b>`);
+    if (st.nadir) parts.push(`En düşük frekans: <b>${st.nadir.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Hz</b>`);
+    return `<p class="engsum">${parts.join('<span>|</span>')}</p>`;
   }
   function joinUrl() { return `${location.origin}${location.pathname.replace(/index\.html$/, '')}?r=${S.room}&b=${S.broker}`; }
   function qrSvg(text) {

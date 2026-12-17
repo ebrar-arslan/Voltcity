@@ -298,3 +298,9 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .klight.off{background:#000;border-color:#475569;color:#94a3b8}
 .card.okc{border-color:#22e06b}.card.badc{border-color:#f59e0b}
 .big{font-size:30px;font-weight:800;margin:4px 0}.big.ok{color:#22e06b}.big.bad{color:#ff5a5a}
+.lcount{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:14px 0 10px}
+.lcount b{font-family:Archivo;font-stretch:112%;font-size:72px;line-height:1;color:var(--acc)}
+.lcount span{font-size:22px;font-weight:700}
+.lcount small{flex-basis:100%;color:var(--mut);font-size:15px}
+.engsum{background:#0b1220;border:1px solid #33415f;border-radius:12px;padding:10px 14px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 10px;justify-content:center}
+.engsum span{color:#475569}
