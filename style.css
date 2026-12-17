@@ -304,3 +304,10 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .lcount small{flex-basis:100%;color:var(--mut);font-size:15px}
 .engsum{background:#0b1220;border:1px solid #33415f;border-radius:12px;padding:10px 14px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 10px;justify-content:center}
 .engsum span{color:#475569}
+.tmr{display:flex;align-items:baseline;gap:4px;background:#16213a;border:2px solid var(--acc);border-radius:14px;padding:2px 14px}
+.tmr b{font-family:Archivo;font-stretch:112%;font-size:34px;line-height:1.1;color:var(--acc);font-variant-numeric:tabular-nums;min-width:1.3em;text-align:right}
+.tmr span{color:var(--acc);font-weight:700}.tmr small{margin-left:8px;color:#cbd5e1;font-size:14px;font-weight:600}
+.tmr.hurry{border-color:#ef4444;animation:kflash2 .5s infinite alternate}.tmr.hurry b,.tmr.hurry span{color:#ff5a5a}
+@keyframes kflash2{to{background:#3b0d12}}
+.ptmr{margin-left:auto;margin-right:8px;background:#16213a;border:1px solid var(--acc);color:var(--acc);border-radius:999px;padding:3px 10px;font-size:13px;white-space:nowrap}
+.ptmr b{font-size:16px}.ptmr.hurry{border-color:#ef4444;color:#ff5a5a;background:#3b0d12}

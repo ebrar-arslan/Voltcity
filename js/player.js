@@ -59,7 +59,20 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   document.addEventListener('click', e => { if (e.target.closest?.('[data-ping]')) pingMe(); });
   const mm = v => `${(v ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M TL`;
 
+  // tur geri sayımı (sunucunun saatinden bağımsız: kalan süre + mesajın geldiği an)
+  let tEnd = null;
+  setInterval(() => {
+    let el = $('#ptmr');
+    if (!st || st.phase !== 'setup' || tEnd == null || !myP() || myP().out) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('span'); el.id = 'ptmr'; el.className = 'ptmr'; $('#ph header').insertBefore(el, $('#conn')); }
+    const left = Math.max(0, Math.ceil((tEnd - Date.now()) / 1000));
+    const html = `⏱ <b>${left}</b> sn${st.ready ? ` · ${st.ready[0]}/${st.ready[1]} hazır` : ''}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.classList.toggle('hurry', left <= 5);
+  }, 250);
   function onState() {
+    if (st.deadlineIn == null) tEnd = null;
+    else { const e = Date.now() + st.deadlineIn; if (tEnd == null || Math.abs(e - tEnd) > 1500) tEnd = e; }
     const p = myP();
     if (p && !joined) { joined = true; }
     // tur değişince taslağı sunucudaki ayarla eşitle

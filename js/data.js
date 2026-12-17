@@ -179,3 +179,5 @@ export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', 
 export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
 // frekans krizi bu turlarda 'Hesapla'dan önce kendiliğinden çıkar (sürpriz)
 export const CRISIS_AT = { 3: true, 5: true };
+// her tur için karar süresi (saniye); süre bitince ya da herkes onaylayınca tur kendiliğinden hesaplanır
+export const ROUND_SEC = 15;

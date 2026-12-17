@@ -5,7 +5,7 @@ import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
 import { makeCrisis, CRISIS as KC } from './freq.js';
 import { buildCrisisOverlay, alarm, clunk, chime } from './crisis.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, CRISIS_AT, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, CRISIS_AT, ROUND_SEC, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -89,7 +89,7 @@ export function startHost({ solo = false } = {}) {
     const out = {
       room: S.room, phase: S.phase, round: S.round, t: Date.now(),
       players: list().map(p => ({ id: p.id, name: p.name, avatar: p.avatar, role: p.role, cfg: p.cfg, ok: p.ok, out: p.out, why: p.why, outRound: p.outRound, bot: p.bot, auto: p.auto, cash: cashOf(p), ledger: p.ledger || [] })),
-      podium: S.podium, scale: previewScale(active()), faults: S.faults || [], crisis: S.crisis || null,
+      podium: S.podium, scale: previewScale(active()), faults: S.faults || [], crisis: S.crisis || null, deadlineIn: S.phase === 'setup' && S.deadline ? Math.max(0, S.deadline - Date.now()) : null, ready: [active().filter(p => p.ok).length, active().length],
     };
     if (res && S.phase !== 'setup') {
       out.sys = {
@@ -198,6 +198,7 @@ export function startHost({ solo = false } = {}) {
   }
   function startRound(n) {
     S.round = n; S.phase = 'setup'; res = null; S.podium = null;
+    S.deadline = S.timer === false ? null : Date.now() + ROUND_SEC * 1000; allOkAt = 0;
     S.faults = pickFaults(FAULTS_AT[n] || 0);
     map.setFaults(S.faults);
     active().forEach(p => {
@@ -335,7 +336,13 @@ export function startHost({ solo = false } = {}) {
     renderAll(); publish(true);
   }
 
+  let computingNow = false, allOkAt = 0;
   async function compute() {
+    if (computingNow || S.phase !== 'setup') return;
+    computingNow = true;
+    try { await computeInner(); } finally { computingNow = false; }
+  }
+  async function computeInner() {
     const ps = active();
     ps.forEach(p => { if (!p.cfg) { p.cfg = botConfig(p.role, undefined, undefined, takenBy(p)); p.auto = true; } p.ok = true; });
     if (!ps.length) { toast('Hesaplanacak oyuncu yok'); return; }
@@ -418,9 +425,23 @@ export function startHost({ solo = false } = {}) {
       <div class="brand"><b>Voltaşehir</b><span>EE303 · Şebeke & Darboğaz Oyunu</span></div>
       <div class="round">${ri ? `<b>${esc(ri.title)}</b><span>${esc(phaseText())}</span>` : '<b>Lobi</b><span>Oyuncular katılıyor</span>'}</div>
       <div class="stats"><span>🏭 ${ps.filter(p => p.role === 'fabrika' && !p.out).length}</span><span>⚡ ${ps.filter(p => p.role === 'uretici' && !p.out).length}</span>${ps.some(p => p.out) ? `<span class="bad">✗ ${ps.filter(p => p.out).length}</span>` : ''}${S.faults?.length ? `<span class="fault">⚡ Arıza: ${S.faults.map(l => `${LINES[l][0]}–${LINES[l][1]}`).join(', ')}</span>` : ''}</div>
+      ${S.phase === 'setup' && S.deadline ? '<div id="tmr" class="tmr"></div>' : ''}
       <div class="code" title="Oda kodu">${solo ? '' : `Kod <b>${esc(S.room)}</b>`}</div>
       <div class="pill ${st[1]}">${st[0]}</div>`;
   }
+  // tur sayacı: süre bitince ya da herkes onaylayınca kendiliğinden hesapla
+  setInterval(() => {
+    const el = $('#tmr');
+    if (S.phase !== 'setup' || !S.deadline) { if (el) el.remove(); return; }
+    const left = Math.max(0, Math.ceil((S.deadline - Date.now()) / 1000));
+    const a = active(), ok = a.filter(p => p.ok).length;
+    const html = `<b>${left}</b><span>sn</span><small>${ok}/${a.length} hazır</small>`;
+    if (el && el.innerHTML !== html) { el.innerHTML = html; el.classList.toggle('hurry', left <= 5); }
+    if (!a.length) return;
+    if (a.length && ok === a.length) { if (!allOkAt) { allOkAt = Date.now(); toast('Herkes hazır! Hesaplanıyor…'); } if (Date.now() - allOkAt > 1500) compute(); }
+    else allOkAt = 0;
+    if (left <= 0) { toast('⏱ Süre doldu: değişiklik yapmayanlar önceki ayarlarıyla devam ediyor'); compute(); }
+  }, 250);
   function phaseText() {
     if (S.phase === 'setup') { const a = active(); return `Ayarlar: ${a.filter(p => p.ok).length}/${a.length} onayladı`; }
     if (S.phase === 'computing') return 'Hesaplanıyor…';
@@ -727,6 +748,7 @@ export function startHost({ solo = false } = {}) {
       <button id="mTest">Bu bilgisayarda test telefonu aç</button>` : ''}
       ${S.phase === 'setup' ? '<button id="mBack">Turu yeniden başlat (ayarları sıfırla)</button>' : ''}
       ${(S.phase === 'setup' || S.phase === 'results') && !kr ? '<button id="mCrisis">⚡ Frekans krizini şimdi başlat</button>' : ''}
+      <button id="mTimer">${S.timer === false ? `⏱ Tur sayacını aç (${ROUND_SEC} sn)` : '⏱ Tur sayacını kapat (elle hesapla)'}</button>
       <button id="mStrip">${showStrip ? 'Piyasa şeridini gizle' : 'Piyasa şeridini göster (kim ne kadar üretiyor/tüketiyor)'}</button>
       <button id="mReset">Yeni oyun (her şeyi sil)</button>
       <button id="mHome">Ana sayfa</button>
@@ -735,6 +757,7 @@ export function startHost({ solo = false } = {}) {
     $('#mClose').onclick = close;
     $('#mStrip').onclick = () => { showStrip = !showStrip; localStorage.setItem('ee303grid-strip', showStrip ? '1' : '0'); applyStrip(); close(); map.resize?.(); window.dispatchEvent(new Event('resize')); };
     $('#mReset').onclick = () => { close(); resetGame(); };
+    $('#mTimer').onclick = () => { S.timer = S.timer === false; S.deadline = S.timer && S.phase === 'setup' ? Date.now() + ROUND_SEC * 1000 : null; close(); renderAll(); publish(true); };
     $('#mCrisis') && ($('#mCrisis').onclick = () => { close(); runCrisis(active().filter(p => p.cfg)); });
     $('#mHome').onclick = () => { location.href = location.pathname; if (location.hash) { location.hash = ''; } };
     $('#mBroker') && ($('#mBroker').onclick = () => { close(); S.broker = (S.broker + 1) % BROKERS.length; startNet(S.broker); renderOverlay(); });
