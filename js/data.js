@@ -182,7 +182,7 @@ export const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', 
 // harita renkleri: parlak ve birbirinden çok farklı
 export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
 // frekans krizi bu turlarda 'Hesapla'dan önce kendiliğinden çıkar (sürpriz)
-export const CRISIS_AT = { 3: true, 5: true };
+export const CRISIS_AT = { 5: true };
 // her tur için karar süresi (saniye); süre bitince ya da herkes onaylayınca tur kendiliğinden hesaplanır
 export const ROUND_SEC = 15;
 // yer seçilen turlarda (1. tur ve taşınma turu) daha uzun süre
