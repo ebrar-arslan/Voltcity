@@ -204,6 +204,6 @@ export const ROLE_COLOR = { uretici: '#22e06b', fabrika: '#ff3d8b' };
 // frekans krizi bu turlarda 'Hesapla'dan önce kendiliğinden çıkar (sürpriz)
 export const CRISIS_AT = { 5: true };
 // her tur için karar süresi (saniye); süre bitince ya da herkes onaylayınca tur kendiliğinden hesaplanır
-export const ROUND_SEC = 15;
+export const ROUND_SEC = 20;
 // yer seçilen turlarda (1. tur ve taşınma turu) daha uzun süre
 export const roundSec = r => (r === 1 || r === MOVE_ROUND ? 25 : ROUND_SEC);
