@@ -353,3 +353,8 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .fin .after2 p{color:#cbd5e1}
 .fin .engsum{background:#ffffff0d;border-color:#a78bfa55;backdrop-filter:blur(4px)}
 .fin #finClose{background:#ffffff14;border-color:#ffffff33}
+.overlay.show .fin{max-height:calc(100vh - 48px);overflow-y:auto;overflow-x:hidden}
+.fin .finx{position:sticky;top:12px;float:right;margin:12px 12px -56px 0;z-index:5;width:44px;height:44px;border-radius:50%;padding:0;font-size:20px;background:#ffffff1f;border:1px solid #ffffff44;color:#fff;backdrop-filter:blur(4px)}
+.fin .finx:hover{background:#ffffff38}
+@media(max-height:860px){.fin .shine{font-size:48px}.podium2{min-height:300px;margin-top:12px}.pd.p1 .av{width:104px;height:104px;font-size:62px}.pd .av{width:80px;height:80px;font-size:46px}.pd.p1 .blk2{height:130px}.pd.p2 .blk2{height:96px}.pd.p3 .blk2{height:74px}.fincard{padding:18px 24px 18px}}
+@media(max-height:700px){.fin .shine{font-size:40px}.podium2{min-height:250px}.pd.p1 .blk2{height:100px}.pd.p2 .blk2{height:86px}.pd.p3 .blk2{height:72px}.pd .crown{font-size:34px}}

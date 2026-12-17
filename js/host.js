@@ -625,6 +625,7 @@ export function startHost({ solo = false } = {}) {
       o.className = 'overlay show';
       const medal = ['🥇', '🥈', '🥉'], delay = [5000, 2200, 600];
       o.innerHTML = `<div class="fin">
+        <button class="finx" id="finX" title="Haritaya dön (Esc)">✕</button>
         <div class="rays"></div><div class="spark">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.37) % 4}s;animation-duration:${3 + (i % 5) * 0.7}s"></i>`).join('')}</div>
         <div class="fincard">
           <p class="kicker">VOLTAŞEHİR · ${S.round}. TUR SONU</p>
@@ -645,7 +646,10 @@ export function startHost({ solo = false } = {}) {
             <p>Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Herkes kendi sırasını telefonunda görebilir.</p>
             <button id="finClose">Haritaya dön</button></div>
         </div></div>`;
-      $('#finClose').onclick = () => { o.className = 'overlay'; };
+      const finClose = () => { o.className = 'overlay'; document.removeEventListener('keydown', finKey); };
+      const finKey = e => { if (e.key === 'Escape') finClose(); };
+      document.addEventListener('keydown', finKey);
+      $('#finClose').onclick = finClose; $('#finX').onclick = finClose;
       o.querySelectorAll('.cnt').forEach(el => {
         const v = +el.dataset.v, d = +el.dataset.d;
         setTimeout(() => { const t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 1400), e = 1 - Math.pow(1 - k, 3); el.textContent = (v * e).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, d);
