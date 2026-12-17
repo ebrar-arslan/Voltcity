@@ -623,17 +623,33 @@ export function startHost({ solo = false } = {}) {
       const pl = pod.map(id => S.players[id]);
       const outN = list().filter(p => p.out).length;
       o.className = 'overlay show';
-      o.innerHTML = `<div class="card final">
-        <h1>🏆 Baş Mühendis</h1><p class="muted">En çok parası kalan kazanır · ${outN} kişi iflas etti</p>
-        <div class="podium reveal">
-          ${[1, 0, 2].map(i => pl[i] ? `<div class="pod p${i + 1}"><div class="who">${esc(pl[i].name)}</div><small>${esc(typeLabel(pl[i]))}</small><div class="blk">${i + 1}<span>${mm(cashOf(pl[i]))}</span></div>${i === 0 ? '<div class="title">BAŞ MÜHENDİS</div>' : ''}</div>` : '').join('')}
-        </div>
-        <p class="drum">Ve Voltaşehir'in Baş Mühendisi…</p>
-        ${engSummary()}
-        <p class="after">Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Herkes kendi sırasını telefonunda görebilir.</p>
-        <button id="finClose">Haritaya dön</button>
-      </div>`;
+      const medal = ['🥇', '🥈', '🥉'], delay = [5000, 2200, 600];
+      o.innerHTML = `<div class="fin">
+        <div class="rays"></div><div class="spark">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.37) % 4}s;animation-duration:${3 + (i % 5) * 0.7}s"></i>`).join('')}</div>
+        <div class="fincard">
+          <p class="kicker">VOLTAŞEHİR · ${S.round}. TUR SONU</p>
+          <h1 class="shine">Baş Mühendis</h1>
+          <p class="sub">En çok parası kalan kazanır · ${outN} kişi iflas etti</p>
+          <div class="podium2">
+            ${[1, 0, 2].map(i => pl[i] ? `<div class="pd p${i + 1}" style="animation-delay:${delay[i]}ms">
+              ${i === 0 ? '<div class="crown">👑</div>' : ''}
+              <div class="av"><span>${esc(pl[i].avatar || '⚡')}</span></div>
+              <div class="nm">${esc(pl[i].name)}</div>
+              <div class="ty">${esc(typeLabel(pl[i]))}</div>
+              <div class="blk2"><b>${medal[i]}</b><em class="cnt" data-v="${cashOf(pl[i]).toFixed(1)}" data-d="${delay[i] + 500}">0,0</em><small>M TL</small></div>
+              ${i === 0 ? '<div class="badge">BAŞ MÜHENDİS</div>' : ''}
+            </div>` : '').join('')}
+          </div>
+          <p class="drum2">Ve Voltaşehir'in Baş Mühendisi…</p>
+          <div class="after2">${engSummary()}
+            <p>Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Herkes kendi sırasını telefonunda görebilir.</p>
+            <button id="finClose">Haritaya dön</button></div>
+        </div></div>`;
       $('#finClose').onclick = () => { o.className = 'overlay'; };
+      o.querySelectorAll('.cnt').forEach(el => {
+        const v = +el.dataset.v, d = +el.dataset.d;
+        setTimeout(() => { const t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 1400), e = 1 - Math.pow(1 - k, 3); el.textContent = (v * e).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, d);
+      });
       setTimeout(confetti, 5200);
       return;
     }
@@ -794,7 +810,7 @@ export function startHost({ solo = false } = {}) {
   renderAll();
   startNet(S.broker);
   window.addEventListener('beforeunload', save);
-  window.__ee303host = { get S() { return S; } }; // test kancası
+  window.__ee303host = { get S() { return S; }, render: () => renderAll() }; // test kancası
 }
 
 const HOST_HTML = `
