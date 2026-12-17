@@ -406,7 +406,8 @@ export function startHost({ solo = false } = {}) {
     }
     S.hist[S.round] = Object.fromEntries(Object.entries(res.results).map(([id, r]) => [id, { score: r.score, profit: r.profit, fail: r.fail, warn: r.warn }]));
     if (S.round === LAST_ROUND) {
-      S.podium = ps.filter(p => !p.out).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
+      const top3 = role => ps.filter(p => !p.out && p.role === role).sort((a, b) => cashOf(b) - cashOf(a)).slice(0, 3).map(p => p.id);
+      S.podium = { uretici: top3('uretici'), fabrika: top3('fabrika') };
     }
     S.phase = 'results';
     map.setPlayers(list().map(p => ({ ...p, out: p.out && !outs.includes(p.id) })));
@@ -627,29 +628,34 @@ export function startHost({ solo = false } = {}) {
       return;
     }
     if (S.phase === 'final') {
-      const pod = S.podium || [];
-      const pl = pod.map(id => S.players[id]);
+      const pod = S.podium || {};
       const outN = list().filter(p => p.out).length;
       o.className = 'overlay show';
       const medal = ['🥇', '🥈', '🥉'], delay = [5000, 2200, 600];
+      const league = (role, title, off) => {
+        const pl = (pod[role] || []).map(id => S.players[id]).filter(Boolean);
+        return `<div class="league ${role}"><h2>${title}</h2><div class="podium2">
+            ${[1, 0, 2].map(i => pl[i] ? `<div class="pd p${i + 1}" style="animation-delay:${delay[i] + off}ms">
+              ${i === 0 ? '<div class="crown">👑</div>' : ''}
+              <div class="av"><span>${esc(pl[i].avatar || '⚡')}</span></div>
+              <div class="nm">${esc(pl[i].name)}</div>
+              <div class="ty">${esc(typeLabel(pl[i]))}</div>
+              <div class="blk2"><b>${medal[i]}</b><em class="cnt" data-v="${cashOf(pl[i]).toFixed(1)}" data-d="${delay[i] + off + 500}">0,0</em><small>M TL</small></div>
+            </div>` : '').join('') || '<p class="none">Bu ligde kimse kalmadı</p>'}
+          </div></div>`;
+      };
       o.innerHTML = `<div class="fin">
         <button class="finx" id="finX" title="Haritaya dön (Esc)">✕</button>
         <div class="rays"></div><div class="spark">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.37) % 4}s;animation-duration:${3 + (i % 5) * 0.7}s"></i>`).join('')}</div>
         <div class="fincard">
           <p class="kicker">VOLTAŞEHİR · ${S.round}. TUR SONU</p>
-          <h1 class="shine">Baş Mühendis</h1>
-          <p class="sub">En çok parası kalan kazanır · ${outN} kişi iflas etti</p>
-          <div class="podium2">
-            ${[1, 0, 2].map(i => pl[i] ? `<div class="pd p${i + 1}" style="animation-delay:${delay[i]}ms">
-              ${i === 0 ? '<div class="crown">👑</div>' : ''}
-              <div class="av"><span>${esc(pl[i].avatar || '⚡')}</span></div>
-              <div class="nm">${esc(pl[i].name)}</div>
-              <div class="ty">${esc(typeLabel(pl[i]))}</div>
-              <div class="blk2"><b>${medal[i]}</b><em class="cnt" data-v="${cashOf(pl[i]).toFixed(1)}" data-d="${delay[i] + 500}">0,0</em><small>M TL</small></div>
-              ${i === 0 ? '<div class="badge">BAŞ MÜHENDİS</div>' : ''}
-            </div>` : '').join('')}
+          <h1 class="shine">Şampiyonlar</h1>
+          <p class="sub">İki ayrı lig: en çok parası kalan kazanır · ${outN} kişi iflas etti</p>
+          <div class="leagues">
+            ${league('uretici', '⚡ En İyi Üretici', 0)}
+            ${league('fabrika', '🏭 En İyi Fabrika', 300)}
           </div>
-          <p class="drum2">Ve Voltaşehir'in Baş Mühendisi…</p>
+          <p class="drum2">Ve şampiyonlar…</p>
           <div class="after2">${engSummary()}
             <p>Kazanan, en doğru <b>yer</b>, <b>teknoloji</b> ve <b>büyüklük</b> kararını verip darboğazlardan kaçan oyuncu oldu. Herkes kendi sırasını telefonunda görebilir.</p>
             <button id="finClose">Haritaya dön</button></div>
@@ -832,7 +838,7 @@ const HOST_HTML = `
   <div id="map"></div>
   <aside id="panel"></aside>
   <div id="details" class="details"></div>
-  <div id="views"><button data-v="tum">Tüm harita</button><button data-v="deniz">Açık deniz</button><button data-v="kiyi">Kıyı</button><button data-v="sanayi">Sanayi</button><button data-v="sehir">Şehir</button><button data-v="ova">Ova</button><button data-v="dag">Dağlar</button><small>Sol tık: kaydır · Sağ tık: döndür · Tekerlek: yakınlaş · WASD/oklar</small></div>
+  <div id="views"><button data-v="tum">Tüm harita</button><button data-v="deniz">Açık deniz</button><button data-v="kiyi">Kıyı</button><button data-v="sanayi">Sanayi</button><button data-v="sehir">Şehir</button><button data-v="ova">Ova</button><button data-v="dag">Dağlar</button><button data-v="manzara">☀️ Manzara</button><small>Sol tık: kaydır · Sağ tık: döndür · Tekerlek: yakınlaş · WASD/oklar</small></div>
   <div id="legend"><span><i style="background:#22d3ee"></i>rahat</span><span><i style="background:#eab308"></i>%70+</span><span><i style="background:#ef4444"></i>dolu / darboğaz</span><span class="muted">Kalınlık = MW · Tıkla: detay</span></div>
 </main>
 <div id="overlay" class="overlay"></div>

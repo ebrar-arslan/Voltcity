@@ -460,15 +460,17 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       <p class="muted center small">${st.round === LAST_ROUND ? 'Final sonuçları projeksiyonda!' : st.round + 1 === MOVE_ROUND ? 'Sonraki tur taşınma turu: istersen teknolojine uygun boş bir arsaya geçebilirsin!' : st.round + 1 === LAST_ROUND ? 'Sıradaki tur final: sadece büyüklük ve teklif değişebilir.' : 'Sonraki turda yerin ve teknolojin aynı kalır; büyüklüğünü ve teklifini değiştirebilirsin.'}</p>`;
   }
   function renderFinal(p) {
-    const pod = st.podium || [];
+    const pod = (st.podium && st.podium[p.role]) || [];
     const i = pod.indexOf(p.id);
-    const nm = id => st.players.find(x => x.id === id)?.name || '?';
+    const nm = id => { const q = st.players.find(x => x.id === id); return q ? `${q.avatar || ''} ${q.name}` : '?'; };
+    const lg = p.role === 'uretici' ? 'üretici' : 'fabrika';
+    const mates = st.players.filter(x => !x.out && x.role === p.role).sort((a, b) => (b.cash ?? 0) - (a.cash ?? 0));
     $('#screen').innerHTML = `<div class="card center final">
       <div class="big">${i === 0 ? '👑' : i > 0 ? '🏅' : '🏁'}</div>
-      <h2>${i === 0 ? 'BAŞ MÜHENDİS SENSİN!' : i > 0 ? `${i + 1}. oldun!` : 'Oyun bitti'}</h2>
-      <p>Kasan: <b>${mm(p.cash)}</b>${p.out ? ' · iflas ettin' : ` · sıran: <b>${st.players.filter(x => !x.out).sort((a, b) => (b.cash ?? 0) - (a.cash ?? 0)).findIndex(x => x.id === p.id) + 1}/${st.players.filter(x => !x.out).length}</b>`}</p>
+      <h2>${i === 0 ? `EN İYİ ${lg.toLocaleUpperCase('tr')} SENSİN!` : i > 0 ? `${lg[0].toLocaleUpperCase('tr') + lg.slice(1)} liginde ${i + 1}. oldun!` : 'Oyun bitti'}</h2>
+      <p>Kasan: <b>${mm(p.cash)}</b>${p.out ? ' · iflas ettin' : ` · ${lg} liginde sıran: <b>${mates.findIndex(x => x.id === p.id) + 1}/${mates.length}</b>`}</p>
       <ol class="podiumlist">${pod.map(id => `<li>${esc(nm(id))} · ${mm(st.players.find(x => x.id === id)?.cash)}</li>`).join('')}</ol>
-      <p class="muted">Teşekkürler! Projeksiyondaki "anarşinin bedeli" sonucuna bak.</p></div>`;
+      <p class="muted">Teşekkürler! Diğer ligin şampiyonları projeksiyonda.</p></div>`;
   }
   function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3200); }
 

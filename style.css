@@ -358,3 +358,18 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .fin .finx:hover{background:#ffffff38}
 @media(max-height:860px){.fin .shine{font-size:48px}.podium2{min-height:300px;margin-top:12px}.pd.p1 .av{width:104px;height:104px;font-size:62px}.pd .av{width:80px;height:80px;font-size:46px}.pd.p1 .blk2{height:130px}.pd.p2 .blk2{height:96px}.pd.p3 .blk2{height:74px}.fincard{padding:18px 24px 18px}}
 @media(max-height:700px){.fin .shine{font-size:40px}.podium2{min-height:250px}.pd.p1 .blk2{height:100px}.pd.p2 .blk2{height:86px}.pd.p3 .blk2{height:72px}.pd .crown{font-size:34px}}
+.leagues{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.league h2{margin:6px 0 0;font-family:Archivo;font-stretch:112%;font-size:24px;letter-spacing:.02em}
+.league.uretici h2{color:#4ade80;text-shadow:0 0 18px #22c55e88}.league.fabrika h2{color:#f472b6;text-shadow:0 0 18px #ec489988}
+.league .podium2{gap:8px;min-height:330px;margin-top:8px}
+.league .pd{width:140px}
+.league .pd .av{width:72px;height:72px;font-size:42px}
+.league .pd.p1 .av{width:100px;height:100px;font-size:60px}
+.league .pd .nm{font-size:19px}.league .pd.p1 .nm{font-size:23px}
+.league .pd .blk2 em{font-size:24px}
+.league .pd.p1 .blk2{height:140px}.league .pd.p2 .blk2{height:100px}.league .pd.p3 .blk2{height:76px}
+.league.fabrika .pd.p1 .av{border-color:#f472b6;box-shadow:0 0 0 8px #f472b633,0 0 50px #f472b6aa}
+.league .none{color:#94a3b8;align-self:center}
+.overlay.show .fin{width:min(1120px,100%)}
+@media(max-height:860px){.league .podium2{min-height:270px}.league .pd.p1 .av{width:80px;height:80px;font-size:48px}.league .pd .av{width:60px;height:60px;font-size:34px}.league .pd.p1 .blk2{height:104px}.league .pd.p2 .blk2{height:78px}.league .pd.p3 .blk2{height:62px}}
+.league .blk2 b{font-size:28px}

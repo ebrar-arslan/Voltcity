@@ -147,7 +147,7 @@ export function createMap(container, { onPick } = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9fd0f0');
   scene.fog = new THREE.Fog('#cfe6f5', 130, 300);
-  // gökyüzü kubbesi (gradyan) ve bulutlar
+  // gökyüzü kubbesi (gradyan) ve güneş
   {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 12), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
@@ -156,20 +156,18 @@ export function createMap(container, { onPick } = {}) {
       fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0.15 ? mix(mid, top, smoothstep(0.15, 0.7, h)) : mix(bot, mid, smoothstep(-0.05, 0.15, h)); gl_FragColor = vec4(c,1.0); }',
     }));
     scene.add(sky);
-    const cc = document.createElement('canvas'); cc.width = 256; cc.height = 128; const cx = cc.getContext('2d');
-    for (let i = 0; i < 14; i++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 22 + Math.random() * 26; const gr = cx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill(); }
-    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+    // güneş: parlak çekirdek + geniş hale, ufukta haritanın arkasında
+    const sc = document.createElement('canvas'); sc.width = sc.height = 256; const sx = sc.getContext('2d');
+    const halo = sx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    halo.addColorStop(0, 'rgba(255,255,240,1)'); halo.addColorStop(0.12, 'rgba(255,248,200,1)'); halo.addColorStop(0.2, 'rgba(255,214,102,.85)');
+    halo.addColorStop(0.45, 'rgba(255,190,80,.25)'); halo.addColorStop(1, 'rgba(255,180,80,0)');
+    sx.fillStyle = halo; sx.fillRect(0, 0, 256, 256);
+    const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+    const sunSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: st, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    sunSp.position.set(-120, 48, -320); sunSp.scale.set(110, 110, 1); sunSp.renderOrder = -1; scene.add(sunSp);
     clouds = [];
-    for (let i = 0; i < 12; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
-      // bulutlar uzakta, ufuk çizgisinde: haritanın üstüne hiç gelmez
-      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.3, r = 300 + Math.random() * 40;
-      sp.userData.a = a; sp.userData.r = r;
-      sp.position.set(Math.cos(a) * r, 25 + Math.random() * 30, Math.sin(a) * r); sp.scale.set(80 + Math.random() * 50, 30 + Math.random() * 15, 1);
-      scene.add(sp); clouds.push(sp);
-    }
   }
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 600);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 600); window.__ee303cam = () => ({ camera, controls });
   camera.position.set(-10, 88, 116);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(-4, 0, 6); controls.enableDamping = true; controls.maxPolarAngle = 1.35; controls.minDistance = 20; controls.maxDistance = 190;
@@ -193,6 +191,7 @@ export function createMap(container, { onPick } = {}) {
     sehir: { t: [8, 0, 18], d: [0, 44, 50] },
     ova: { t: [10, 0, 46], d: [0, 40, 46] },
     dag: { t: [48, 2, 16], d: [-30, 50, 56] },
+    manzara: { t: [-40, 8, -40], d: [20, 14, 130] },
   };
   function view(name) { const v = VIEWS[name]; if (!v) return; const t = new THREE.Vector3(...v.t); fly = { t, c: t.clone().add(new THREE.Vector3(...v.d)) }; }
   scene.add(new THREE.HemisphereLight('#d8ecff', '#5a7a3a', 1.7));
