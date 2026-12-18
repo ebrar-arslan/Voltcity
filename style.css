@@ -378,3 +378,16 @@ i.loss{background:#ef4444}i.auto{background:#38bdf8}i.res{background:#22e06b}i.s
 .land .langbtn{position:absolute;top:16px;right:16px}
 #ph header .langbtn{margin-left:auto;margin-right:6px;padding:4px 9px;font-size:12px}
 .autonote{border-color:#f59e0b88;background:#3b2a0a;color:#fde68a}
+.ebadges{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}
+.ebadge{padding:7px 10px;border-radius:10px;font-weight:700;font-size:13px;border:1px solid}
+.ebadge.ok{background:#052e1a;border-color:#16a34a66;color:#86efac}.ebadge.warn{background:#3b2a0a;border-color:#f59e0b66;color:#fde68a}.ebadge.bad{background:#3b0d12;border-color:#ef444466;color:#fca5a5}
+.ebal{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px}
+.ebal span{display:flex;flex-direction:column;color:var(--mut)}.ebal span b{color:#fff;font-family:Archivo;font-size:17px}.ebal i{font-style:normal;color:#facc15;font-weight:800;font-size:18px}
+.etable{width:100%;border-collapse:collapse;font-size:12.5px}
+.etable th{text-align:left;color:var(--mut);font-weight:600;padding:4px;border-bottom:1px solid var(--line)}
+.etable td{padding:5px 4px;border-bottom:1px solid #ffffff10;vertical-align:top}
+.etable td small{display:block;color:var(--mut);font-size:11px}.etable td small.up{color:#fbbf24}
+.etable tr.slack{background:#facc1512}.etable tr.over{background:#ef444418}
+.etable .stag{font-style:normal;font-size:10px;font-weight:800;background:#facc15;color:#1a1400;border-radius:4px;padding:1px 4px}
+.eviol{margin:4px 0;padding-left:18px;color:#fca5a5;font-size:13px}.eviol li{margin:3px 0}
+.eassume{margin-top:12px;font-size:12.5px;color:#cbd5e1}.eassume summary{cursor:pointer;font-weight:700}.eassume li{margin:4px 0}

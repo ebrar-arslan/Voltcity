@@ -6,7 +6,7 @@ import { connect, BROKERS } from './net.js';
 import { botConfig } from './bots.js';
 import { makeCrisis, CRISIS as KC } from './freq.js';
 import { buildCrisisOverlay, alarm, clunk, chime } from './crisis.js';
-import { ROUND_INFO, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, CRISIS_AT, ROUND_SEC, roundSec, START_CASH, PERIOD_DAYS, landCost } from './data.js';
+import { ROUND_INFO, BASE_MVA, LIMITS, PRICE_CAP, FACTORY_BUDGET, allowedAt, slotOf, offerRange, AVATARS, LAST_ROUND, MOVE_ROUND, busLockedAt, typeLockedAt, FAULTS_AT, CRISIS_AT, ROUND_SEC, roundSec, START_CASH, PERIOD_DAYS, landCost } from './data.js';
 import {
   $, esc, tl, mtl, f1, f3, pct, busName, lineName, typeLabel, roleLabel, rows, KV,
   BUSES, BUS_IDX, REGIONS, TECHS, SECTORS, LINES, techMC, techCF,
@@ -487,7 +487,7 @@ export function startHost({ solo = false } = {}) {
     return '';
   }
   function renderPanel() {
-    const tabs = [['players', 'Oyuncular'], ['bottleneck', 'Darboğaz'], ['flows', 'Akış']];
+    const tabs = [['players', 'Oyuncular'], ['bottleneck', 'Darboğaz'], ['flows', 'Akış'], ['eng', '🔬 Mühendis']];
     $('#panel').innerHTML = `
       <nav class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</nav>
       <div class="tabbody">${tabBody()}</div>
@@ -525,6 +525,7 @@ export function startHost({ solo = false } = {}) {
               <h3>🏭 Fabrikalar (${g('fabrika').length})</h3><ul class="plist">${g('fabrika').map(item).join('') || '<li class="empty">Henüz yok</li>'}</ul>`;
     }
     if (!res) return `<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>${tab === 'bottleneck' ? regionLegend() : ''}`;
+    if (tab === 'eng') return engBody();
     if (tab === 'bottleneck') {
       const lm = res.lmp.filter(v => v != null);
       const whoAt = bus => list().filter(p => p.cfg?.bus === bus && !p.out).map(p => `${p.role === 'uretici' ? '⚡' : '🏭'}${esc(dn(p))}`).join(', ') || 'kimse yok';
@@ -674,6 +675,47 @@ export function startHost({ solo = false } = {}) {
       return;
     }
     if (S.phase !== 'computing') { o.className = 'overlay'; o.innerHTML = ''; }
+  }
+  // Mühendis paneli: ekonomik dağıtım planı ile AC güç akışı sonucunun karşılaştırması
+  function engBody() {
+    const e = res.eng;
+    if (!e) return '<p class="muted">Bu sekme tur hesaplandıktan sonra dolar.</p>';
+    const f2 = v => (v ?? 0).toLocaleString(LOC, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pv = v => (v ?? 0).toLocaleString(LOC, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+    const nm = id => { const p = S.players[id]; return p ? esc(dn(p)) : id; };
+    const badge = (ok, txtOk, txtBad, warn) => `<span class="ebadge ${ok ? 'ok' : warn ? 'warn' : 'bad'}">${ok ? txtOk : txtBad}</span>`;
+    const chk = e.demandMW + e.loss - e.sumActual;
+    const stLabel = { max: 'Sınırda (Pmax)', marginal: 'Marjinal: fiyatı belirliyor', off: 'Çalışmadı: teklifi bara fiyatının üstünde' };
+    const rowsH = e.gens.slice().sort((a, b) => b.slack - a.slack || b.sched - a.sched).map(r => `<tr class="${r.slack ? 'slack' : ''} ${r.overMax ? 'over' : ''}">
+        <td>${nm(r.id)}${r.slack ? ' <i class="stag">SLACK</i>' : ''}<small>B${r.bus} · ${tl(r.mc)} TL/MWh</small></td>
+        <td>${f2(r.sched)}</td><td><b>${f2(r.actual)}</b>${Math.abs(r.actual - r.sched) > 0.005 ? `<small class="${r.actual > r.sched ? 'up' : ''}">${r.actual > r.sched ? '+' : ''}${f2(r.actual - r.sched)}</small>` : ''}</td>
+        <td>${f2(r.pmax)}</td><td><small>${r.overMax ? '<b class="bad">Pmax aşıldı!</b>' : r.status === 'off' && (res.lmp[BUS_IDX[r.bus]] ?? 0) >= r.offer ? 'Çalışmadı: hattı dolu' : stLabel[r.status]}</small></td></tr>`).join('');
+    const vText = v => v.kind === 'vlow' ? `B${v.bus} gerilimi ${pv(v.value)} pu &lt; 0,95 pu`
+      : v.kind === 'vhigh' ? `B${v.bus} gerilimi ${pv(v.value)} pu &gt; 1,05 pu`
+      : v.kind === 'line' ? `${esc(lineName(v.line))}: ${f1(v.mva)} MVA &gt; ${f1(v.rating)} MVA (%${Math.round(v.value * 100)})`
+      : `Slack ${nm(v.id)} (B${v.bus}): ${f2(v.value)} MW &gt; Pmax ${f2(v.pmax)} MW`;
+    return `
+      <div class="ebadges">
+        ${badge(e.shedMW <= 0.05, '✓ Dağıtım uygulanabilir', `✗ Dağıtım imkânsız: ${f1(e.shedMW)} MW yük karşılanamadı`)}
+        ${badge(e.converged, `✓ AC güç akışı yakınsadı (${e.iter} iterasyon)`, '✗ AC güç akışı yakınsamadı: DC sonuçları gösteriliyor')}
+        ${e.converged ? badge(!e.violations.length, '✓ Limit ihlali yok', `⚠ ${e.violations.length} limit ihlali`, true) : ''}
+      </div>
+      <h3>⚖️ Güç dengesi (MW)</h3>
+      <div class="ebal"><span>Talep <b>${f2(e.demandMW)}</b></span><i>+</i><span>Kayıp <b>${f2(e.loss)}</b></span><i>=</i><span><b>${f2(e.demandMW + e.loss)}</b></span><i>${Math.abs(chk) < 0.05 ? '✓' : '≠'}</i><span>Gerçek üretim <b>${f2(e.sumActual)}</b></span></div>
+      <p class="small muted">Ekonomik dağıtım kayıpsız planlar: planlanan üretim = talep = <b>${f2(e.sumSched)} MW</b>. AC güç akışında hat kayıplarını slack jeneratör${e.slackBuses.length ? ` (B${e.slackBuses.join(', B')})` : ''} karşılar.</p>
+      <h3>💸 Saatlik üretim maliyeti</h3>
+      <div class="kpis"><div><span>Plana göre (ED)</span><b>${tl(e.costSched)} TL/h</b></div><div><span>Gerçek üretime göre (AC)</span><b>${tl(e.costActual)} TL/h</b><small>${e.costActual >= e.costSched ? '+' : ''}${tl(e.costActual - e.costSched)} TL/h: kayıpları slack karşıladı</small></div></div>
+      <h3>⚡ Jeneratörler: plan ve gerçek</h3>
+      <table class="etable"><thead><tr><th>Santral</th><th>Plan MW</th><th>Gerçek MW</th><th>Pmax</th><th>Durum</th></tr></thead><tbody>${rowsH}</tbody></table>
+      ${e.converged ? `<h3>🚨 Limit ihlalleri</h3>${e.violations.length ? `<ul class="eviol">${e.violations.map(v => `<li>${vText(v)}</li>`).join('')}</ul>` : '<p class="muted">Gerilimler 0,95–1,05 pu aralığında, hat akışları MVA sınırının altında.</p>'}` : ''}
+      <details class="eassume"><summary>📐 Varsayımlar ve birimler</summary><ul>
+        <li>Ekonomik dağıtım: kayıpsız DC-OPF (simpleks). Her santral teklif fiyatına göre sıralanır, maliyet eğrisi doğrusaldır (sabit marjinal maliyet, TL/MWh).</li>
+        <li>Maliyet hesabı teklif fiyatıyla değil, santralin gerçek marjinal maliyetiyle (yakıt + karbon) yapılır.</li>
+        <li>AC güç akışı: Newton-Raphson, tolerans 10⁻⁶ pu, baz güç ${BASE_MVA} MVA.</li>
+        <li>Bara tipleri: her adada en büyük senkron üretimli bara slack (|V| = 1,05 pu, θ = 0°). Diğer santral baraları PV (|V| = 1,03 pu). Fabrikalar PQ yükü (sektörün güç faktörüyle).</li>
+        <li>Hat sınırı MVA cinsinden (temel kapasite × şebeke ölçeği ${f2(res.S)}). ED sadece aktif gücü (MW) sınırlar, AC'de reaktif akış da eklendiği için MVA sınırı aşılabilir.</li>
+        <li>Gerilim sınırları 0,95–1,05 pu. Bir tur = temsili bir gün (24 saat sabit yük).</li>
+      </ul></details>`;
   }
   function engSummary() {
     const st = S.stats || {}, rs = Object.keys(st).filter(k => /^\d+$/.test(k) && +k >= 2).map(k => st[k]);

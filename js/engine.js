@@ -451,6 +451,7 @@ export function runRound(players, opts = {}) {
       Pinj: Pgen.map((g, n) => g - Pload[n]), Qinj: Qload.map(q => -q),
       lines: base.flows.map(f => ({ pij: f, qij: 0, pji: -f, qji: 0, loss: 0, qloss: 0 })) };
   }
+  const PgenSched = Pgen.slice(); // ekonomik dağıtımın (kayıpsız) planı
   slacks.forEach(n => { if (Pgen[n] > 1e-6 || Pload[n] > 1e-6) Pgen[n] = Math.max(0, ac.Pinj[n] + Pload[n]); }); // kayıplar dahil
   const avgFlows = ac.converged ? ac.lines.map(L => (L.pij - L.pji) / 2) : base.flows;
   const trace = traceFlows(Pgen, Pload, avgFlows);
@@ -550,7 +551,35 @@ export function runRound(players, opts = {}) {
   const unserved = facts.reduce((a, p) => a + Math.max(0, p.cfg.mw - served[p.id]), 0);
   const islands = topo.comps.length;
   const activeLines = topo.act.filter(Boolean).length;
+
+  // Mühendis görünümü: plan (ED) ile fiziksel çalışma noktası (AC) karşılaştırması
+  const slackSet = new Set(slacks.filter(n => PgenSched[n] > 1e-6 || Pload[n] > 1e-6));
+  const genRows = gens.map((g, i) => {
+    const n = BUS_IDX[g.bus], sched = base.g[i];
+    let actual = sched;
+    if (slackSet.has(n)) {
+      const busSched = PgenSched[n];
+      actual = busSched > 1e-6 ? sched + (Pgen[n] - busSched) * (sched / busSched) : Pgen[n] / Math.max(1, gens.filter(x => x.bus === g.bus).length);
+    }
+    const status = sched >= g.pmax - 0.01 ? 'max' : sched <= 0.01 ? 'off' : 'marginal';
+    const p = prods.find(q => q.id === g.id);
+    return { id: g.id, bus: g.bus, tech: p.cfg.tech, slack: slackSet.has(n), pmax: g.pmax, offer: g.cost, mc: g.mc, sched, actual, status, overMax: actual > g.pmax + 0.05 };
+  });
+  const sumSched = genRows.reduce((a, r) => a + r.sched, 0), sumActual = genRows.reduce((a, r) => a + r.actual, 0);
+  const demandMW = Pload.reduce((a, v) => a + v, 0);
+  const costSched = genRows.reduce((a, r) => a + r.mc * r.sched, 0), costActual = genRows.reduce((a, r) => a + r.mc * r.actual, 0);
+  const violations = [];
+  if (ac.converged) {
+    buses.forEach(b => { if (!b.active) return; if (b.V < 0.95 - 1e-4) violations.push({ kind: 'vlow', bus: b.id, value: b.V }); else if (b.V > 1.05 + 1e-4) violations.push({ kind: 'vhigh', bus: b.id, value: b.V }); });
+    lines.forEach((L, l) => { if (L.active && L.loading > 1 + 1e-3) violations.push({ kind: 'line', line: l, value: L.loading, mva: L.loading * L.limit, rating: L.limit }); });
+    genRows.forEach(r => { if (r.overMax) violations.push({ kind: 'slack', bus: r.bus, id: r.id, value: r.actual, pmax: r.pmax }); });
+  }
+  const shedMW = base.shed.reduce((a, v) => a + v, 0);
+  const status = shedMW > 0.05 ? 'infeasible' : !ac.converged ? 'diverged' : violations.length ? 'violation' : 'ok';
+  const eng = { gens: genRows, sumSched, sumActual, demandMW, loss: totalLoss, costSched, costActual, violations, status, shedMW,
+    converged: ac.converged, iter: ac.iter, mismatch: ac.mismatch, slackBuses: [...slackSet].map(n => BUSES[n].id) };
   return {
+    eng,
     S, totalDemand, unserved, islands, activeLines, transit, totalLoss, converged: ac.converged, iter: ac.iter,
     lmp, binding, congestionCost, welfare: wAct, welfareOpt: wOpt,
     poa: wAct > 0 && wOpt > 0 ? wOpt / wAct : null, welfareLoss: Math.max(0, wOpt - wAct), optCost,
