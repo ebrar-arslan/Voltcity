@@ -521,7 +521,7 @@ export function createMap(container, { onPick } = {}) {
         seen.add(p.id);
         const sig = [p.role, p.cfg.tech || p.cfg.sector, p.cfg.bus, p.name, p.avatar].join('|');
         let o = playerObj.get(p.id);
-        if (o && o.sig !== sig) { scene.remove(o.g); playerObj.delete(p.id); o = null; }
+        if (o && o.sig !== sig) { scene.remove(o.g); playerObj.delete(p.id); const hi = pickables.indexOf(o.hit); if (hi >= 0) pickables.splice(hi, 1); o = null; }
         if (!o) { o = buildFacility(p); o.sig = sig; scene.add(o.g); playerObj.set(p.id, o); pickables.push(o.hit); o.growT = 0; o.g.scale.setScalar(0.01); }
         // halka yerleşimi
         const ringN = 7, ring = Math.floor(i / ringN), k = i % ringN;
@@ -708,7 +708,8 @@ export function createMap(container, { onPick } = {}) {
   /* seçim */
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   let downAt = null; let highlight = null;
-  renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; if (!sceneBusy) { fly = null; focusTarget = null; } });
+  renderer.domElement.addEventListener('wheel', () => { if (!sceneBusy) { fly = null; focusTarget = null; } }, { passive: true });
   renderer.domElement.addEventListener('pointerup', e => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
     const r = renderer.domElement.getBoundingClientRect();
@@ -753,8 +754,16 @@ export function createMap(container, { onPick } = {}) {
   const dummy = new THREE.Object3D();
   const clock = new THREE.Clock();
   let smokeT = 0;
+  let flyAge = 0, focusAge = 0;
   function frame() {
+    requestAnimationFrame(frame); // önce sıradaki kareyi iste: bir karede hata olsa da harita donmaz
+    try { step(); } catch (e) { console.warn('frame', e); }
+  }
+  function step() {
     const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+    // kamera uçuşu, hedef sınır dışındaysa hiç bitmeyebilir: en fazla 3 sn sürsün
+    flyAge = fly ? flyAge + dt : 0; if (flyAge > 3) fly = null;
+    focusAge = focusTarget ? focusAge + dt : 0; if (focusAge > 3) focusTarget = null;
     if (focusTarget) { const d = focusTarget.clone().sub(controls.target).multiplyScalar(0.1); moveBy(d); if (controls.target.distanceTo(focusTarget) < 0.2) focusTarget = null; }
     if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); const k = shakeT * 0.5; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
     if (fly) { controls.target.lerp(fly.t, 0.08); camera.position.lerp(fly.c, 0.08); if (camera.position.distanceTo(fly.c) < 0.3) fly = null; }
@@ -827,7 +836,6 @@ export function createMap(container, { onPick } = {}) {
       if (s.userData.life <= 0) { smokeGrp.remove(s); if (s.geometry !== puffGeo) s.geometry.dispose(); s.material.dispose(); smokes.splice(i, 1); }
     }
     renderer.render(scene, camera);
-    requestAnimationFrame(frame);
   }
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;

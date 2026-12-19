@@ -199,14 +199,16 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   function miniMap(sel) {
     const sc = st?.scale || 1;
     const p = myP(); const d = me.draft || {};
-    const busCounts = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out) busCounts[q.cfg.bus] = (busCounts[q.cfg.bus] || 0) + 1; });
+    const busCounts = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out && q.id !== p?.id) busCounts[q.cfg.bus] = (busCounts[q.cfg.bus] || 0) + 1; });
     const coast = []; for (let z = -56; z <= 62; z += 4) coast.push(`${(-32 + 2.5 * Math.sin(z * 0.09) + 1.5 * Math.cos(z * 0.23)).toFixed(1)},${z}`);
     const sea = `<polygon points="-80,-56 ${coast.join(' ')} -80,62" fill="#1d5f93"/>`;
     const river = `<polyline points="37,33 31,34 26,35 20,38 8,36 -4,40 -16,44 -28,47 -40,50" fill="none" stroke="#47b6e6" stroke-width="2.2" stroke-linecap="round"/><circle cx="27" cy="33" r="5" fill="#47b6e6"/>`;
     const peaks = BUSES.filter(b => b.region === 'dag').map(b => `<path d="M${b.x - 9},${b.z + 6} L${b.x},${b.z - 8} L${b.x + 9},${b.z + 6}Z" fill="#6b6f63" opacity=".55"/>`).join('');
     // kim nerede: bara -> oyuncu
-    const occ = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out) occ[q.cfg.bus] = q; });
-    if (d.bus && p && !occ[d.bus]) occ[d.bus] = { ...p, cfg: { ...d } };
+    // kendimi sadece bir yerde göster: telefondaki seçim (taslak) ana ekrandaki eski yerin önüne geçer
+    const occ = {}; st?.players?.forEach(q => { if (q.cfg?.bus && !q.out && q.id !== p?.id) occ[q.cfg.bus] = q; });
+    const myBus = d.bus || p?.cfg?.bus;
+    if (myBus && p && !occ[myBus]) occ[myBus] = { ...p, cfg: { ...(p.cfg || {}), ...d, bus: myBus } };
     const setup = st?.phase === 'setup';
     const lineOn = (f, t, i) => st?.sys?.lines?.[i] && !setup ? st.sys.lines[i].active !== false : !!(occ[f] && occ[t]);
     const faults = new Set(st?.faults || []);
