@@ -17,7 +17,9 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
   const saveMe = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch {} };
   let st = null, net = null, conn = 'connecting', broker = brokerParam;
   let viewKey = '', joined = false;
-  let confirmed = false; // her açılışta ad ve karakter yeniden onaylanır
+  // her açılışta ad ve karakter yeniden onaylanır; sadece dil değişimi sonrası yeniden yüklemede atlanır
+  let confirmed = false;
+  try { if (sessionStorage.getItem('voltcity-keep') && me.name) confirmed = true; sessionStorage.removeItem('voltcity-keep'); } catch {}
 
   document.body.innerHTML = `<div id="ph"><header><b>VoltCity</b>${langToggleHtml('langPh')}<span id="conn" class="pill warn">Bağlanıyor…</span></header><section id="screen"></section></div><div id="toasts"></div>`;
   bindLangToggle('langPh');
@@ -167,8 +169,8 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
     $('#screen').innerHTML = `
       <div class="roundhead"><b>${esc(ri.title)}</b><small>${esc(ri.desc)}</small><div class="wallet">💰 Kasan: <b>${mm(p.cash ?? START_CASH)}</b></div>${faultBar()}</div>
       ${locked ? `<div class="card typefix"><span class="ti">${(prod ? TECHS[d.tech] : SECTORS[d.sector])?.icon || ''}</span><div><b>${esc((prod ? TECHS[d.tech] : SECTORS[d.sector])?.name || '')}</b><small>${prod ? 'Teknolojin' : 'Sektörün'} oyunun başında seçildi ve değişmez.</small></div></div>` : `<div class="card"><h3>1 · ${prod ? 'Teknoloji' : 'Sektör'} seç <span class="tag warn">sadece bu tur</span></h3><div class="tcards">${typeCards}</div></div>`}
-      <div class="card"><h3>${locked ? '' : '2 · '}Yer seç ${busLocked ? '<span class="tag">sabit</span>' : ''}</h3><p class="muted small">${busLocked ? `Yerin ilk turda seçildi: <b>${esc(busName(d.bus))}</b>. ${st.round < MOVE_ROUND ? ' 4. turda taşınma hakkın olacak.' : ' Artık değişmez.'}` : st.round === MOVE_ROUND ? `<b>Taşınma turu:</b> istersen boş bir arsaya geçebilirsin. Taşınırsan yeni arsanın bedelini ödersin, kalırsan bir şey ödemezsin.` : 'Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir. <b>Dikkat: yerin 3. turun sonuna kadar değişmez.</b>'}</p>
-        <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div>${p.cfg ? pingBtn() : ''}</div>
+      <div class="card"><h3>${busLocked ? 'Şebeke haritası <span class="tag">yerin sabit</span>' : (locked ? '' : '2 · ') + 'Yer seç'}</h3><p class="muted small">${busLocked ? `Yerin ilk turda seçildi: <b>${esc(busName(d.bus))}</b>. ${st.round < MOVE_ROUND ? ' 4. turda taşınma hakkın olacak.' : ' Artık değişmez.'}` : st.round === MOVE_ROUND ? `<b>Taşınma turu:</b> istersen boş bir arsaya geçebilirsin. Taşınırsan yeni arsanın bedelini ödersin, kalırsan bir şey ödemezsin.` : 'Bir trafo merkezine dokun. Hat üzerindeki sayılar kapasiteyi (MW) gösterir. <b>Dikkat: yerin 3. turun sonuna kadar değişmez.</b>'}</p>
+        <div id="mini">${miniMap(d.bus)}</div><div id="businfo"></div></div>
       <div class="card"><h3>${locked ? '' : '3 · '}${prod ? 'Kapasite ve teklif' : 'Talep'}</h3><div id="sliders"></div></div>
       <div class="card"><h3>Özet</h3><div id="calc"></div></div>
       <div class="sticky"><span id="okstate"></span><button class="primary" id="okbtn">Onayla ✓</button></div>`;
@@ -457,7 +459,7 @@ export function startPlayer(room, brokerParam, testTag, { local = false } = {}) 
       <div class="card"><div class="scorebox"><div><span>Kasan</span><b>${Math.round(r.cashAfter)} M</b></div><div><span>Bu tur</span><b class="${r.delta < 0 ? 'neg' : ''}">${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)} M</b></div></div>${key}<p class="small muted center">Sıralama gizli: finalde projeksiyonda açıklanacak 🤫</p></div>
       ${tips.length ? `<div class="card"><h3>💡 Mühendis notu</h3><ul class="tips">${tips.slice(0, 2).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
       <div class="card"><h3>🚧 Darboğazlar</h3><div id="mini">${miniMap(myBus)}</div>
-        <p class="small muted">Kırmızı hatlar dolu. Sarı "SEN" senin yerin.</p>${pingBtn()}
+        <p class="small muted">Kırmızı hatlar dolu. Sarı "SEN" senin yerin.</p>
         ${binds.length ? `<ul class="binds">${binds.map(x => x.html).join('')}</ul>` : '<p class="ok">Bu turda dolu hat yok, şebeke rahat.</p>'}</div>
       <details class="card more"><summary>Detaylar (gelir, maliyet, kasa hesabı)</summary>${body}${wallet.replace('<div class="card">', '<div>')}</details>
       <p class="muted center small">${st.round === LAST_ROUND ? 'Final sonuçları projeksiyonda!' : st.round + 1 === MOVE_ROUND ? 'Sonraki tur taşınma turu: istersen teknolojine uygun boş bir arsaya geçebilirsin!' : st.round + 1 === LAST_ROUND ? 'Sıradaki tur final: sadece büyüklük ve teklif değişebilir.' : 'Sonraki turda yerin ve teknolojin aynı kalır; büyüklüğünü ve teklifini değiştirebilirsin.'}</p>`;

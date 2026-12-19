@@ -269,6 +269,7 @@ export const EN = {
   '💰 Kasan:': '💰 Cash:', '💡 Mühendis notu': "💡 Engineer's note", '⚡ Arızalı hatlar': '⚡ Faulted lines', 'Her tur ': 'Every round ',
   '📱 Senin telefonun': '📱 Your phone', 'Oyuncu telefonu': 'Player phone', 'Kasan': 'Cash', '(Üretici)': '(Producer)', '(Fabrika)': '(Factory)', 'Merhaba ': 'Hi ',
   '⏱ Süre dolduğunda seçimin tamamlanmamıştı, bu yüzden boş bir arsa ve tesis sana': "⏱ Your choices weren't complete when time ran out, so a free plot and facility were", 'otomatik atandı': 'assigned automatically', 'Oyundasın!': "You're still in the game!",
+  'Şebeke haritası': 'Grid map', 'yerin sabit': 'location fixed',
   // mühendis paneli
   '🔬 Mühendis': '🔬 Engineer', 'Sınırda (Pmax)': 'At limit (Pmax)', 'Marjinal: fiyatı belirliyor': 'Marginal: sets the price',
   'Çalışmadı: teklifi bara fiyatının üstünde': 'Off: bid above bus price', 'Çalışmadı: hattı dolu': 'Off: line full', 'Pmax aşıldı!': 'Pmax exceeded!',

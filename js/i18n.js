@@ -4,7 +4,7 @@ import { EN } from './en.js';
 const KEY = 'voltcity-lang';
 export const LANG = (() => { try { return localStorage.getItem(KEY) === 'en' ? 'en' : 'tr'; } catch { return 'tr'; } })();
 export const LOC = LANG === 'en' ? 'en-US' : 'tr-TR';
-export function setLang(l) { try { localStorage.setItem(KEY, l); } catch {} location.reload(); }
+export function setLang(l) { try { localStorage.setItem(KEY, l); sessionStorage.setItem('voltcity-keep', '1'); } catch {} location.reload(); }
 export function langToggleHtml(id = 'langBtn') { return `<button class="langbtn" id="${id}" title="Dil / Language">${LANG === 'en' ? '🇹🇷 TR' : '🇬🇧 EN'}</button>`; }
 export function bindLangToggle(id = 'langBtn') { const b = document.getElementById(id); if (b) b.onclick = e => { e.preventDefault(); setLang(LANG === 'en' ? 'tr' : 'en'); }; }
 
