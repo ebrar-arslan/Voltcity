@@ -1,6 +1,9 @@
 VoltCity - EE303 Term Project (Ebrar Arslan)
 
-PLAY ONLINE (recommended, no install):
+QUICK START: double-click PLAY_VoltCity.html (opens the game in the browser,
+needs internet). Nothing to install.
+
+PLAY ONLINE (same thing as a link):
   https://ebrar-arslan.github.io/Voltcity/
   - "Solo rehearsal": play alone against bots on one computer.
   - "Class game" (#host): projector screen + phones join by QR code.
